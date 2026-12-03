@@ -1,4 +1,4 @@
-name: Check Finance hosting bundle
+name: Deploy Finance to SprintHost
 on:
   push:
     branches: [main]
@@ -8,11 +8,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: finance-sprinthost-production
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -40,3 +46,50 @@ jobs:
         with:
           name: Finance-hosting
           path: programma_rashodov/hosting/index.php
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify SSH host and deploy only Finance
+        shell: bash
+        env:
+          FINANCE_SSH_KEY: ${{ secrets.FINANCE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          test -n "$FINANCE_SSH_KEY"
+          printf '%s\n' "$FINANCE_SSH_KEY" | tr -d '\r' > "$dir/key"
+          unset FINANCE_SSH_KEY
+          ssh-keygen -y -P '' -f "$dir/key" >/dev/null
+          host=141.8.192.25
+          expected='SHA256:X7vGkHWWZ15vKyRJksEwmpEw4QBkhopubeFOCMoBF+U'
+          ssh-keyscan -T 10 -t ed25519 "$host" > "$dir/scanned"
+          while IFS= read -r line; do
+            printf '%s\n' "$line" > "$dir/candidate"
+            actual="$(ssh-keygen -lf "$dir/candidate" -E sha256 | awk '{print $2}')"
+            if [[ "$actual" == "$expected" ]]; then
+              cp "$dir/candidate" "$dir/known_hosts"
+              break
+            fi
+          done < "$dir/scanned"
+          test -s "$dir/known_hosts" || { echo 'SSH host fingerprint mismatch; deployment blocked.'; exit 1; }
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -T -i "$dir/key")
+          result="$(ssh "${opts[@]}" "a1307904@$host" check-finance)"
+          grep -Fxq 'FINANCE SSH OK' <<< "$result"
+          ssh "${opts[@]}" "a1307904@$host" deploy-finance < programma_rashodov/hosting/index.php | tee "$dir/deploy.log"
+          grep -Fxq 'FINANCE DEPLOY OK' "$dir/deploy.log"
+      - name: Verify public Finance login
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 25 --retry 2 -H 'Cache-Control: no-cache' "https://evgenyprudnikov.ru/finance/?check=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/finance-login.html"
+          grep -q 'Мои деньги' "$RUNNER_TEMP/finance-login.html"
+          grep -q 'name="pass"' "$RUNNER_TEMP/finance-login.html"
+          echo 'Finance login page responds successfully.'
