@@ -3,32 +3,21 @@ declare(strict_types=1);
 $s=file_get_contents(__DIR__.'/../hosting/index.php');
 $prefix=substr($s,0,strpos($s,"\ntry{\n  \$host"));
 eval(substr($prefix,5));
-$private=sys_get_temp_dir().'/finance-invite-test-'.bin2hex(random_bytes(8));mkdir($private,0700);
-$path=$private.'/users.json';
+$private=sys_get_temp_dir().'/finance-license-test-'.bin2hex(random_bytes(8));mkdir($private,0700);$path=$private.'/users.json';
 function expect($v){if(!$v)throw new RuntimeException('Assertion failed');}
+function denies(callable $fn){try{$fn();}catch(RuntimeException $e){return true;}return false;}
 try{
-$a=str_repeat('a',32);$b=str_repeat('b',32);$c=str_repeat('c',32);$d=str_repeat('d',32);
-$pw='example-password-only-for-test';
-expect(inviteCodes()===[]);
-expect(registerInvited($path,'one',$pw,$a)===null);
-writej($private.'/invites.json',[$a,$b]);
-expect(registrationOpen([],inviteCodes()));
-expect(registerInvited($path,'one',$pw,$c)===null);
-expect(registerInvited($path,'one',$pw,$a)!==null);
-expect(registerInvited($path,'another',$pw,$a)===null);
-expect(registerInvited($path,'one',$pw,$b)===null);
-expect(registerInvited($path,'two',$pw,$b)!==null);
-expect(!registrationOpen(readj($path),inviteCodes()));
-writej($private.'/invites.json',[$a,$b,$c]);
-expect(registrationOpen(readj($path),inviteCodes()));
-expect(registerInvited($path,'three',$pw,$c)!==null);
-expect(count(readj($path))===3);
-expect(password_verify($pw,readj($path)['three']['hash']));
-expect(readj($path)['three']['invite']===hash('sha256',$c));
-writej($private.'/invites.json',[$d,$d]);
-expect(inviteCodes()===[]);
-expect(registerInvited($path,'four',$pw,$d)===null);
-writej($private.'/invites.json',[]);
-expect(!registrationOpen(readj($path),inviteCodes()));
-echo "Invite registration tests passed.\n";
+$code=str_repeat('a',32);$bad=str_repeat('b',32);$pw='example-password-only-for-test';
+expect(!registrationOpen([]));expect(registerInvited($path,'owner',$pw,$code)===null);
+writej($private.'/admin.json',['login'=>'owner','code'=>$code]);
+expect(registrationOpen([]));expect(registerInvited($path,'stranger',$pw,$code)===null);expect(registerInvited($path,'owner',$pw,$bad)===null);
+$admin=registerInvited($path,'owner',$pw,$code);expect(isOwner($admin));expect(!registrationOpen(readj($path)));expect(registerInvited($path,'other',$pw,$code)===null);
+$first=issueLicense($path,$admin['id'],'Друг');expect($first['number']===1);expect(registrationOpen(readj($path)));
+expect(registerInvited($path,'friend',$pw,$bad)===null);$friend=registerInvited($path,'friend',$pw,$first['code']);expect($friend&&!isOwner($friend));expect(accountAllowed($friend));expect(!registrationOpen(readj($path)));expect(registerInvited($path,'again',$pw,$first['code'])===null);expect(licenseStatus(licenseBook()[$first['id']],readj($path))==='active');
+expect(denies(function()use($path,$friend){issueLicense($path,$friend['id'],'no');}));expect(denies(function()use($path,$friend,$first){updateLicense($path,$friend['id'],$first['id'],'revoke');}));
+updateLicense($path,$admin['id'],$first['id'],'revoke');expect(!accountAllowed($friend));updateLicense($path,$admin['id'],$first['id'],'restore');expect(accountAllowed($friend));
+$second=issueLicense($path,$admin['id'],'Ещё');expect($second['number']===2);expect(registerInvited($path,'third',$pw,$second['code'])!==null);expect(count(readj($path))===3);expect(strpos(file_get_contents(licensePath()),$first['code'])===false);
+expect(!claimOwner($path,'friend',$friend['id'],$code));expect(password_verify($pw,$admin['hash']));
+$oldPath=$private.'/old-users.json';$old=['id'=>bin2hex(random_bytes(16)),'hash'=>password_hash($pw,PASSWORD_DEFAULT)];writej($oldPath,['owner'=>$old]);expect(accountAllowed($old));expect(!claimOwner($oldPath,'owner',$old['id'],$bad));expect(claimOwner($oldPath,'owner',$old['id'],$code));expect(isOwner(readj($oldPath)['owner']));
+echo "Owner and license tests passed.\n";
 }finally{foreach(glob($private.'/*')?:[] as $f)unlink($f);rmdir($private);}
