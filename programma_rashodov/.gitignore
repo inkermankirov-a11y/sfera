@@ -1,0 +1,9 @@
+*.exe
+*.zip
+*.log
+data.json*
+*.sqlite*
+*.db*
+backup*/
+backups/
+Reserve/
