@@ -4,6 +4,7 @@ on:
     branches: ["main"]
     paths:
       - "sfera/**"
+      - "programma_rashodov/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions:
@@ -29,6 +30,17 @@ jobs:
           node-version: 22
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm --filter @sfera/web build
+      - name: Test Finance
+        working-directory: programma_rashodov
+        run: |
+          node --check src/app.mjs
+          node --test tests/*.test.mjs
+      - name: Include Finance in published site
+        working-directory: .
+        run: |
+          mkdir -p sfera/apps/web/dist/programma_rashodov
+          cp programma_rashodov/index.html sfera/apps/web/dist/programma_rashodov/
+          cp -r programma_rashodov/src programma_rashodov/assets sfera/apps/web/dist/programma_rashodov/
       - uses: actions/configure-pages@v5
         with:
           enablement: true

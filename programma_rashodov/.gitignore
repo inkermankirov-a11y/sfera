@@ -2,8 +2,11 @@
 *.zip
 *.log
 data.json*
+Finance-backup-*.json
 *.sqlite*
 *.db*
 backup*/
 backups/
 Reserve/
+.env*
+!.env.example
