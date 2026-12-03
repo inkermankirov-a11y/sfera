@@ -7,6 +7,7 @@ $private=sys_get_temp_dir().'/finance-license-test-'.bin2hex(random_bytes(8));mk
 function expect($v){if(!$v)throw new RuntimeException('Assertion failed');}
 function denies(callable $fn){try{$fn();}catch(RuntimeException $e){return true;}return false;}
 try{
+expect(FINANCE_SESSION_TTL===30*86400);expect(!sessionExpired(['last'=>100],100+86400));expect(sessionExpired(['last'=>100],101+FINANCE_SESSION_TTL));$cookie=sessionCookieOptions(123);expect($cookie['secure']&&$cookie['httponly']&&$cookie['samesite']==='Lax'&&$cookie['path']==='/finance/');
 $code=str_repeat('a',32);$bad=str_repeat('b',32);$pw='example-password-only-for-test';
 expect(!registrationOpen([]));expect(registerInvited($path,'owner',$pw,$code)===null);
 writej($private.'/admin.json',['login'=>'owner','code'=>$code]);

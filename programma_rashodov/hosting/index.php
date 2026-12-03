@@ -10,6 +10,11 @@ header('X-Robots-Tag: noindex, nofollow');
 const MAIN_KEY='finance.rashodov.v1';
 const BACKUP_KEY='finance.rashodov.v1.previous';
 const LIMIT=20971520;
+const FINANCE_SESSION_TTL=2592000;
+function sessionCookieOptions(int $expires):array{return ['expires'=>$expires,'path'=>'/finance/','secure'=>true,'httponly'=>true,'samesite'=>'Lax'];}
+function sessionExpired(array $session,int $now):bool{return isset($session['last'])&&$now-(int)$session['last']>FINANCE_SESSION_TTL;}
+function startFinanceSession(string $private):void{ $dir=$private.'/sessions';if(!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir))throw new RuntimeException('Session directory unavailable');if(is_link($dir)||realpath($dir)!==realpath($private).'/sessions')throw new RuntimeException('Unsafe session directory');session_name('finance_sid');ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');ini_set('session.gc_maxlifetime',(string)FINANCE_SESSION_TTL);ini_set('session.gc_probability','1');ini_set('session.gc_divisor','100');ini_set('session.save_handler','files');session_save_path($dir);session_set_cookie_params(['lifetime'=>FINANCE_SESSION_TTL,'path'=>'/finance/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);if(!session_start())throw new RuntimeException('Session unavailable');if(sessionExpired($_SESSION,time())){$_SESSION=[];session_regenerate_id(true);}$_SESSION['last']=time();}
+function renewFinanceCookie():void{setcookie(session_name(),session_id(),sessionCookieOptions(time()+FINANCE_SESSION_TTL));}
 function e($s){return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function out($data,int $status=200){http_response_code($status);header('Content-Type: application/json; charset=utf-8');echo json_encode($data,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit;}
 function fail(int $status,string $msg){out(['error'=>$msg],$status);}
@@ -86,16 +91,12 @@ try{
   if(is_link($private))throw new RuntimeException('Unsafe storage');
   $real=realpath($private);$public=realpath(dirname(__DIR__));
   if(!$real||!$public||strpos($real,$public.'/')===0||$real===$public)throw new RuntimeException('Unsafe storage location');
-  session_name('finance_sid');ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');
-  session_set_cookie_params(['lifetime'=>0,'path'=>'/finance/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);
-  session_start();
-  if(isset($_SESSION['last'])&&time()-$_SESSION['last']>43200){$_SESSION=[];session_regenerate_id(true);}
-  $_SESSION['last']=time();
+  startFinanceSession($private);
   $usersPath=$private.'/users.json';$users=readj($usersPath);
   $action=$_POST['action']??'';
   if($_SERVER['REQUEST_METHOD']==='POST'&&$action!==''){
     checkcsrf($_POST['csrf']??null);
-    if($action==='logout'){$_SESSION=[];session_destroy();setcookie(session_name(),'',time()-3600,'/finance/','',true,true);go();}
+    if($action==='logout'){$_SESSION=[];session_destroy();setcookie(session_name(),'',sessionCookieOptions(time()-3600));go();}
     if($action==='register'||$action==='login'){
       if(!rateOK($action))authform($action,'Слишком много попыток. Попробуйте через 15 минут.');
       if(!captchaOK($action))authform($action,'Проверка CAPTCHA не пройдена. Повторите попытку.');
@@ -109,7 +110,7 @@ try{
         $ok=$u&&strlen($pass)<=72&&strpos($pass,"\0")===false&&password_verify($pass,$u['hash']);
         if(!$ok){usleep(250000);authform($action,'Неверный логин или пароль.');}if(!accountAllowed($u))authform($action,'Доступ по лицензии отозван.');
       }
-      session_regenerate_id(true);$_SESSION=['uid'=>$u['id'],'csrf'=>bin2hex(random_bytes(32)),'last'=>time()];go();
+      session_regenerate_id(true);$_SESSION=['uid'=>$u['id'],'csrf'=>bin2hex(random_bytes(32)),'last'=>time()];renewFinanceCookie();go();
     }
   }
   $uid=$_SESSION['uid']??null;
@@ -118,7 +119,8 @@ try{
     authform(isset($_GET['register'])?'register':'login');
   }
   $currentName=null;$currentUser=null;foreach($users as $n=>$u)if(($u['id']??null)===$uid){$currentName=(string)$n;$currentUser=$u;break;}
-  if(!$currentUser||!accountAllowed($currentUser)){$_SESSION=[];session_destroy();if(isset($_GET['api'])||isset($_GET['asset']))fail(403,'Access revoked');authform('login','Доступ по лицензии отозван.');}
+  if(!$currentUser||!accountAllowed($currentUser)){$_SESSION=[];session_destroy();setcookie(session_name(),'',sessionCookieOptions(time()-3600));if(isset($_GET['api'])||isset($_GET['asset']))fail(403,'Access revoked');authform('login','Доступ по лицензии отозван.');}
+  renewFinanceCookie();
   $admin=isOwner($currentUser);$cfg=ownerConfig();$canClaim=!hasOwner($users)&&$cfg&&$cfg['login']===$currentName;
   if($action==='claim-owner'&&$_SERVER['REQUEST_METHOD']==='POST'){if(!$canClaim||!rateOK('owner')||!claimOwner($usersPath,$currentName,$uid,is_string($_POST['invite']??null)?$_POST['invite']:''))fail(403,'Administrator activation denied');session_regenerate_id(true);go();}
   if(isset($_GET['claim-owner'])){if(!$canClaim)fail(403,'Forbidden');ownerClaimPage();}
