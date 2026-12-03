@@ -14,3 +14,25 @@
 .daily-metric{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;display:flex;flex-direction:column;gap:3px}.daily-toggle{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:7px 0;background:transparent;color:var(--ink);border:0;border-radius:4px;text-align:left;min-height:44px}.home-total .daily-toggle span{font-size:13px;font-weight:600}.home-total .daily-toggle .daily-toggle-icon{font-size:20px;line-height:1;color:var(--ink)}.home-total .daily-amount{font-size:clamp(18px,4vw,25px);letter-spacing:-.02em}.daily-toggle:hover{background:#00000005}
 
 .report-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;margin:12px 0 0;padding:10px 12px;min-height:44px;background:#f2f6f5;color:var(--ink);border:1px solid var(--line);border-radius:10px;text-align:left;font-size:14px;font-weight:650}.report-chevron{font-size:20px;line-height:1}.report-toggle[aria-expanded=true]{background:#e4efed}.report-toggle:hover{border-color:var(--accent)}
+
+/* History: newest entries first, collapsible daily groups, readable dates. */
+.history-day{margin:12px 0;border:1px solid #d5e0df;border-radius:12px;background:#fff;overflow:hidden}
+.history-day-heading{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 14px;cursor:pointer;background:#e4efed;list-style:none}
+.history-day-heading::-webkit-details-marker{display:none}
+.history-day-heading::after{content:'⌄';font-size:20px;line-height:1;color:var(--accent);flex:0 0 auto}
+.history-day[open]>.history-day-heading::after{content:'⌃'}
+.history-day-title{flex:1;min-width:0}
+.history-day-title strong{display:block;font-size:16px;line-height:1.35;text-transform:capitalize;color:var(--ink)}
+.history-day-title small{display:block;margin-top:3px}
+.history-day-totals{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.history-day-records{padding:0 12px}
+.history-day .history-record{border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:12px 2px;background:transparent}
+.history-day .history-record:last-child{border-bottom:0}
+.history-record .line{align-items:flex-start}
+.history-record .line strong:last-child{flex-shrink:0;white-space:nowrap}
+.history-meta{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.history-time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.history-record .actions{margin-top:5px}
+.history-record .actions button{min-height:36px;padding:6px 10px}
+#history-title{text-transform:capitalize}
+@media(max-width:420px){.history-day-heading{padding:10px;gap:7px}.history-day-title strong{font-size:14px}.history-day-totals{font-size:12px}.history-day-records{padding:0 8px}}

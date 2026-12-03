@@ -14,13 +14,13 @@ for(const list of [s.groups,s.categories,s.transactions])check(new Set(list.map(
 const g=new Map(s.groups.map(x=>[x.id,x])),c=new Map(s.categories.map(x=>[x.id,x]));
 for(const x of s.groups)check(str(x.name)&&TYPES.includes(x.type),'Некорректная группа');
 for(const x of s.categories)check(str(x.name)&&g.has(x.group),'Некорректная категория');
-for(const x of s.transactions)check((dateOK(x.date)||monthOK(x.date))&&amount(x.amount)&&x.amount>0&&c.has(x.category)&&TYPES.includes(x.type)&&g.get(c.get(x.category).group).type===x.type&&typeof x.note==='string'&&x.note.length<=500&&(x.account===undefined||['bank','cash','unknown'].includes(x.account)),'Некорректная операция');
+for(const x of s.transactions)check((dateOK(x.date)||monthOK(x.date))&&amount(x.amount)&&x.amount>0&&c.has(x.category)&&TYPES.includes(x.type)&&g.get(c.get(x.category).group).type===x.type&&typeof x.note==='string'&&x.note.length<=500&&(x.account===undefined||['bank','cash','unknown'].includes(x.account))&&(x.createdAt===undefined||validCreationTime(x.createdAt)),'Некорректная операция');
 for(const [k,v] of Object.entries(s.goals))check(/^\d{4}-(0[1-9]|1[0-2])$/.test(k)&&amount(v),'Некорректная цель');
 for(const key of ['opening','saved','paydays','imports']){if(s[key]===undefined)continue;check(s[key]&&typeof s[key]==='object'&&!Array.isArray(s[key]),'Некорректные данные месяца');for(const [m,v] of Object.entries(s[key])){check(monthOK(m),'Некорректный месяц');if(key==='opening')check(Number.isSafeInteger(v)&&Math.abs(v)<=999999999999,'Некорректный начальный остаток');if(key==='saved')check(amount(v),'Некорректные накопления');if(key==='paydays')check(Array.isArray(v)&&v.every(d=>Number.isInteger(d)&&dateOK(m+'-'+String(d).padStart(2,'0'))),'Некорректная дата зарплаты');if(key==='imports')check(v===true,'Некорректный импорт')}}
 if(s.accountBase!==undefined){check(s.accountBase&&typeof s.accountBase==='object'&&!Array.isArray(s.accountBase),'Некорректные остатки счетов');for(const [k,v] of Object.entries(s.accountBase))check(['bank','cash'].includes(k)&&Number.isSafeInteger(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER,'Некорректный остаток счёта')}
 if(s.transfers!==undefined){check(Array.isArray(s.transfers),'Некорректные переводы');const ids=new Set();for(const t of s.transfers){check(t&&str(t.id,100)&&!ids.has(t.id)&&dateOK(t.date)&&['bank','cash'].includes(t.from)&&amount(t.amount)&&t.amount>0&&typeof t.note==='string'&&t.note.length<=500,'Некорректный перевод');ids.add(t.id)}}
 return s}
-export function addTransaction(s,x){const t={id:x.id||uid(),date:x.date,type:x.type,amount:cents(x.value),category:x.category,note:String(x.note||'').trim()}; const prior=s.transactions.find(v=>v.id===t.id);const account=x.account??prior?.account;if(account!==undefined)t.account=account;const exists=!!prior;const transactions=exists?s.transactions.map(v=>v.id===t.id?t:v):[...s.transactions,t];return validate({...s,transactions})}
+export function addTransaction(s,x){const t={id:x.id||uid(),date:x.date,type:x.type,amount:cents(x.value),category:x.category,note:String(x.note||'').trim()}; const prior=s.transactions.find(v=>v.id===t.id);if(prior){if(prior.createdAt!==undefined)t.createdAt=prior.createdAt}else t.createdAt=new Date().toISOString();const account=x.account??prior?.account;if(account!==undefined)t.account=account;const exists=!!prior;const transactions=exists?s.transactions.map(v=>v.id===t.id?t:v):[...s.transactions,t];return validate({...s,transactions})}
 export function removeTransaction(s,id){return validate({...s,transactions:s.transactions.filter(x=>x.id!==id)})}
 export function setGroup(s,x){const v={id:x.id||uid(),type:x.type,name:String(x.name||'').trim()};return validate({...s,groups:[...s.groups.filter(g=>g.id!==v.id),v]})}
 export function setCategory(s,x){const v={id:x.id||uid(),group:x.group,name:String(x.name||'').trim()};return validate({...s,categories:[...s.categories.filter(c=>c.id!==v.id),v]})}
@@ -33,7 +33,11 @@ export function daily(s,month){const map=new Map();const cats=new Map(s.categori
 
 export function workFood(s,{create=false}={}){const existing=s.groups.find(g=>g.type==='expense'&&/^(продукты|питание|еда)$/i.test(g.name.trim()));if(!existing&&!create)return s;const g=existing||{id:uid(),type:'expense',name:'Продукты'};const groups=existing?s.groups:[...s.groups,g],categories=[...s.categories];for(const name of ['Магазинчик у работы','Столовая у работы'])if(!categories.some(c=>c.group===g.id&&c.name.trim().toLowerCase()===name.toLowerCase()))categories.push({id:uid(),group:g.id,name});return validate({...s,groups,categories,workFoodSetup:true})}
 
-// Array order is the insertion order; stable date sorting preserves it within each day.
+// Stored array order is insertion order. Reverse it before stable date sorting for the history UI.
+export function validCreationTime(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v}
+export function historyRows(rows){return [...rows].reverse().sort((a,b)=>b.date.localeCompare(a.date))}
+export function historyDays(rows){const days=new Map();for(const t of historyRows(rows)){if(!days.has(t.date))days.set(t.date,{date:t.date,rows:[],income:0,expense:0});const d=days.get(t.date);d.rows.push(t);d[t.type]+=t.amount}return [...days.values()]}
+
 export function dayHistory(s,date){if(!dateOK(date))throw Error('Некорректная дата');const rows=s.transactions.filter(t=>t.date===date);let income=0,expense=0;for(const t of rows){if(t.type==='income')income+=t.amount;else expense+=t.amount}return {rows,income,expense}}
 
 export const ACCOUNT_NAMES={bank:'Безналичные (карта / счёт)',cash:'Наличные',unknown:'Не указан'};
