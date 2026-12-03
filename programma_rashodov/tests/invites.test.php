@@ -23,5 +23,9 @@ expect(validuser('my_name'));expect(validuser('user@example.com'));expect(validu
 $third=issueLicense($path,$admin['id'],'Email');expect(registerInvited($path,'user@example.com',$pw,$bad)===null);expect(registerInvited($path,'user@example.com',$pw,$third['code'])!==null);
 $fourth=issueLicense($path,$admin['id'],'Телефон');expect(registerInvited($path,'+79991234567',$pw,$fourth['code'])!==null);expect(registerInvited($path,'another@example.com',$pw,$fourth['code'])===null);
 expect(!registrationOpen(readj($path)));expect(strpos($prefix,'if($reg||$open)')===false);expect(strpos($prefix,'if($reg&&!$open)')===false);expect(strpos($prefix,'?register=1')!==false);
+$fifth=issueLicense($path,$admin['id'],'Recovery');$row=licenseBook()[$fifth['id']];expect(recoverLicenseCode($row)===$fifth['code']);
+expect(denies(function()use($path,$friend,$fifth){reissueLicense($path,$friend['id'],$fifth['id']);}));
+expect(reissueLicense($path,$admin['id'],$fifth['id']));$row=licenseBook()[$fifth['id']];$new=recoverLicenseCode($row);expect($new!==null&&$new!==$fifth['code']);expect($row['number']===$fifth['number']);expect(registerInvited($path,'reissue_user',$pw,$fifth['code'])===null);expect(registerInvited($path,'reissue_user',$pw,$new)!==null);expect(!reissueLicense($path,$admin['id'],$fifth['id']));
+$legacy=issueLicense($path,$admin['id'],'Legacy');$book=licenseBook();unset($book[$legacy['id']]['generation']);writej(licensePath(),$book);expect(recoverLicenseCode(licenseBook()[$legacy['id']])===null);expect(reissueLicense($path,$admin['id'],$legacy['id']));expect(recoverLicenseCode(licenseBook()[$legacy['id']])!==null);expect(licenseBook()[$legacy['id']]['number']===$legacy['number']);
 echo "Owner and license tests passed.\n";
 }finally{foreach(glob($private.'/*')?:[] as $f)unlink($f);rmdir($private);}
