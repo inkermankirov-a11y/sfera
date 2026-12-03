@@ -1,5 +1,6 @@
-import {empty,starter,validate,cents,today,summary,addTransaction,removeTransaction,setGroup,setCategory,removeGroup,removeCategory,daily,dateOK,monthOK} from './core.mjs';
+import {empty,starter,validate,cents,today,summary,addTransaction,removeTransaction,setGroup,setCategory,removeGroup,removeCategory,daily,dateOK,monthOK,workFood} from './core.mjs';
 import {readWorkbook,importTemplate} from './excel.mjs';
+import {buildXlsx} from './xlsx-export.mjs';
 import {KEY as key,BACKUP_KEY,readState,loadState,writeState} from './storage.mjs';
 import {listWorkbooks,getWorkbook,storeWorkbook} from './archive.mjs';
 const $=id=>document.getElementById(id);
@@ -58,6 +59,8 @@ $('restore-previous').addEventListener('click',()=>run(()=>{const raw=localStora
 async function archiveFile(month,file){const prior=await getWorkbook(month);if(prior&&!confirm('Заменить сохранённый оригинал Excel за '+month+'?'))throw Error('Импорт отменён');await storeWorkbook(month,file);await renderArchive()}
 async function renderArchive(){const dest=$('workbook-list');try{const records=await listWorkbooks();dest.replaceChildren();if(!records.length)dest.append(node('p','Оригиналов Excel пока нет. Уже импортированные операции остаются в базе.','muted'));for(const r of records.sort((a,b)=>b.month.localeCompare(a.month))){const row=node('article',undefined,'record');row.append(node('strong',r.month+' · '+r.name),btn('Скачать оригинал',()=>download(r.blob,r.name)));dest.append(row)}}catch(e){dest.textContent='Не удалось прочитать архив Excel: '+e.message}}
 $('persist-storage').addEventListener('click',async()=>{try{if(!navigator.storage?.persist)throw Error('Браузер не поддерживает этот режим');const ok=await navigator.storage.persist();message(ok?'Браузер предоставил постоянное хранилище. Резервные копии всё равно необходимы.':'Браузер не предоставил постоянное хранилище. Сохраняйте резервные копии.',!ok)}catch(e){message(e.message,true)}});
+$('export-xlsx').addEventListener('click',()=>run(()=>{if(blocked)throw Error('База не прочитана. Экспорт отменён.');download(new Blob([buildXlsx(state)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'Finance-'+today()+'.xlsx');message('Excel выгружен')}));
+$('work-food').addEventListener('click',()=>run(()=>{save(workFood(state,{create:true}));render();message('Категории еды у работы добавлены')}));
 refreshBackupStatus();renderArchive();
-
+if(!blocked&&!state.workFoodSetup){run(()=>{const next=workFood(state);if(next!==state)save(next)})}
 resetTx();render();
