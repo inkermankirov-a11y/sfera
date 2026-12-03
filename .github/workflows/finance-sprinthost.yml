@@ -59,6 +59,7 @@ jobs:
         shell: bash
         env:
           FINANCE_SSH_KEY: ${{ secrets.FINANCE_SSH_KEY }}
+          FINANCE_SSH_HOST_KEY: ${{ secrets.FINANCE_SSH_HOST_KEY }}
         run: |
           set -euo pipefail
           umask 077
@@ -69,18 +70,13 @@ jobs:
           unset FINANCE_SSH_KEY
           ssh-keygen -y -P '' -f "$dir/key" >/dev/null
           host=141.8.192.25
-          expected='SHA256:X7vGkHWWZ15vKyRJksEwmpEw4QBkhopubeFOCMoBF+U'
-          ssh-keyscan -T 10 -t ed25519 "$host" > "$dir/scanned"
-          while read -r address type key extra; do
-            [[ "$type" == ssh-ed25519 && -n "$key" && -z "$extra" ]] || continue
-            printf '%s %s\n' "$type" "$key" > "$dir/candidate"
-            actual="$(ssh-keygen -lf "$dir/candidate" -E sha256 | awk '{print $2}')" || continue
-            if [[ "$actual" == "$expected" ]]; then
-              printf '%s %s %s\n' "$host" "$type" "$key" > "$dir/known_hosts"
-              break
-            fi
-          done < "$dir/scanned"
-          test -s "$dir/known_hosts" || { echo 'SSH host fingerprint mismatch; deployment blocked.'; exit 1; }
+          test -n "$FINANCE_SSH_HOST_KEY" || { echo 'Missing FINANCE_SSH_HOST_KEY'; exit 1; }
+          printf '%s\n' "$FINANCE_SSH_HOST_KEY" | tr -d '\r' > "$dir/trusted"
+          unset FINANCE_SSH_HOST_KEY
+          ssh-keygen -F "$host" -f "$dir/trusted" | awk '$1 !~ /^#/ && $2 == "ssh-ed25519" && NF == 3 {print $1, $2, $3}' > "$dir/known_hosts"
+          test "$(wc -l < "$dir/known_hosts")" -eq 1 || { echo 'Expected exactly one saved ED25519 host key'; exit 1; }
+          awk '{print $2, $3}' "$dir/known_hosts" > "$dir/host.pub"
+          ssh-keygen -lf "$dir/host.pub" -E sha256 >/dev/null
           opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -T -i "$dir/key")
           result="$(ssh "${opts[@]}" "a1307904@$host" check-finance)"
           grep -Fxq 'FINANCE SSH OK' <<< "$result"
