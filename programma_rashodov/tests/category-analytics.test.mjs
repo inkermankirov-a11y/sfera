@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {categoryPeriod,categoryAnalytics,starter,addTransaction} from '../src/core.mjs';
+test('category period and daily totals distinguish undated records',()=>{let s=starter();const g=s.categories.find(c=>c.id==='groceries').group;for(const [id,date,value] of [['a','2026-12-01','10'],['b','2026-12-03','20']])s=addTransaction(s,{id,date,value,type:'expense',category:'groceries',note:''});const p=categoryPeriod('month','2026-12-03','2026-12');const a=categoryAnalytics(s,g,p,'2026-12-03');assert.equal(a.total,3000);assert.equal(a.today,2000);assert.equal(a.peak.date,'2026-12-03');assert.equal(categoryAnalytics(s,g,categoryPeriod('today','2026-12-03','2026-12'),'2026-12-03').total,2000);assert.throws(()=>categoryPeriod('custom','2026-12-03','2026-12','2026-12-05','2026-12-01'))});
