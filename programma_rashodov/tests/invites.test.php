@@ -19,5 +19,9 @@ updateLicense($path,$admin['id'],$first['id'],'revoke');expect(!accountAllowed($
 $second=issueLicense($path,$admin['id'],'Ещё');expect($second['number']===2);expect(registerInvited($path,'third',$pw,$second['code'])!==null);expect(count(readj($path))===3);expect(strpos(file_get_contents(licensePath()),$first['code'])===false);
 expect(!claimOwner($path,'friend',$friend['id'],$code));expect(password_verify($pw,$admin['hash']));
 $oldPath=$private.'/old-users.json';$old=['id'=>bin2hex(random_bytes(16)),'hash'=>password_hash($pw,PASSWORD_DEFAULT)];writej($oldPath,['owner'=>$old]);expect(accountAllowed($old));expect(!claimOwner($oldPath,'owner',$old['id'],$bad));expect(claimOwner($oldPath,'owner',$old['id'],$code));expect(isOwner(readj($oldPath)['owner']));
+expect(validuser('my_name'));expect(validuser('user@example.com'));expect(validuser('+79991234567'));expect(validuser('89991234567'));expect(!validuser('bad login'));expect(!validuser('bad@'));expect(!validuser('../x'));expect(normalizeLogin(' User@Example.com ')==='user@example.com');
+$third=issueLicense($path,$admin['id'],'Email');expect(registerInvited($path,'user@example.com',$pw,$bad)===null);expect(registerInvited($path,'user@example.com',$pw,$third['code'])!==null);
+$fourth=issueLicense($path,$admin['id'],'Телефон');expect(registerInvited($path,'+79991234567',$pw,$fourth['code'])!==null);expect(registerInvited($path,'another@example.com',$pw,$fourth['code'])===null);
+expect(!registrationOpen(readj($path)));expect(strpos($prefix,'if($reg||$open)')===false);expect(strpos($prefix,'if($reg&&!$open)')===false);expect(strpos($prefix,'?register=1')!==false);
 echo "Owner and license tests passed.\n";
 }finally{foreach(glob($private.'/*')?:[] as $f)unlink($f);rmdir($private);}
