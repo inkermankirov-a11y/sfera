@@ -63,3 +63,13 @@ nav button[data-page]{background:var(--tab);color:#fff;border:2px solid transpar
 nav button[data-page][aria-current=page]{background:var(--tab);color:#fff;border:2px solid #fff;outline:2px solid var(--tab);outline-offset:0;box-shadow:0 3px 7px #172e3940}
 nav button[data-page]:hover{filter:brightness(.92)}nav button[data-page]:focus-visible{outline:3px solid #172e39;outline-offset:1px}nav button[data-page] svg{width:24px;height:24px;stroke-width:2.2}
 @media(max-width:649px){nav button[data-page] svg{width:23px;height:23px}nav button[data-page]{min-height:56px}nav{gap:6px;padding-left:6px;padding-right:6px}}
+
+/* Reports: expenses, available ledger balance and savings on the left;
+   carry-over and income above the accounts on the right. */
+#reports>.report-primary{grid-template-columns:repeat(3,minmax(0,1fr))}
+#reports>.report-primary .wide{grid-column:auto}
+#reports>.report-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}
+#reports>.report-primary,#reports>.report-secondary{margin:8px 0}
+#reports>.report-kpis article{min-width:0}
+@media(max-width:649px){#reports>.report-primary{grid-template-columns:repeat(2,minmax(0,1fr))}#reports>.report-primary article:last-child{grid-column:1/-1}#reports>.report-kpis article{padding:10px;gap:5px}#reports>.report-kpis strong{font-size:clamp(17px,5vw,25px)}}
+@media(min-width:1000px){#reports>.report-kpis{grid-row:3;margin:0;align-self:stretch;grid-template-columns:repeat(3,minmax(0,1fr))}#reports>.report-primary{grid-column:1}#reports>.report-secondary{grid-column:2;grid-template-columns:repeat(2,minmax(0,1fr))}#reports>.report-kpis article{padding:10px;gap:5px}#reports>.report-kpis .wide{grid-column:auto}#reports>.report-kpis strong{font-size:clamp(16px,1.65vw,24px)}}
