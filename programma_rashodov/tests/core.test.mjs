@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {empty,starter,validate,cents,dateOK,summary,addTransaction,removeTransaction,setGroup,setCategory,removeCategory,removeGroup} from '../src/core.mjs';
+import {empty,starter,validate,cents,dateOK,summary,addTransaction,removeTransaction,setGroup,setCategory,removeCategory,removeGroup,dayHistory} from '../src/core.mjs';
 const add=(s,x={})=>addTransaction(s,{id:'t1',type:'expense',date:'2026-12-03',value:'125,50',category:'groceries',note:'Еда',...x});
 test('точное преобразование суммы',()=>{assert.equal(cents('1 234,56'),123456);assert.equal(cents('0.01'),1);for(const x of ['-2','1.234','2e5','NaN',''])assert.throws(()=>cents(x))});
 test('валидные даты',()=>{assert(dateOK('2024-02-29'));assert(!dateOK('2026-02-29'));assert(!dateOK('2026-13-01'))});
@@ -17,3 +17,5 @@ test('резервная копия и проверка целостности',
 test('произвольные ID не ломают группировку',()=>{let s=setGroup(empty(),{id:'__proto__',type:'expense',name:'Группа'});s=setCategory(s,{id:'constructor',group:'__proto__',name:'Категория'});s=add(s,{category:'constructor'});assert.equal(summary(s,'2026-12').groups[0].total,12550);assert.equal(summary(s,'2026-12').categories[0].total,12550)});
 
 test('остаток переносится, накопления не считаются расходами',()=>{let s=add(starter());s.opening={'2026-12':50000};s.saved={'2026-12':10000};let r=summary(s,'2026-12');assert.equal(r.balance,27450);assert.equal(r.income,0);assert.equal(r.expense,12550);assert.equal(summary(s,'2027-01').opening,27450)});
+
+test('история внутри дня сохраняет порядок внесения, даже если идентификаторы обратные',()=>{let s=add(starter(),{id:'z'});s=add(s,{id:'a',type:'income',category:'salary',value:'50'});s=add(s,{id:'m'});s=add(s,{id:'old',date:'2026-12-02'});assert.deepEqual(summary(s,'2026-12').rows.map(t=>t.id),['z','a','m','old']);assert.deepEqual(dayHistory(s,'2026-12-03').rows.map(t=>t.id),['z','a','m']);assert.equal(dayHistory(s,'2026-12-03').income,5000);assert.equal(dayHistory(s,'2026-12-03').expense,25100);s=add(s,{id:'z',value:'1'});assert.deepEqual(dayHistory(s,'2026-12-03').rows.map(t=>t.id),['z','a','m']);assert.deepEqual(dayHistory(s,'2026-12-04').rows,[])});
