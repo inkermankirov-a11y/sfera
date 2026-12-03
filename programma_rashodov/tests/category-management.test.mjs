@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {starter,addTransaction,mergeGroups,mergeCategories,summary} from '../src/core.mjs';
+test('merging preserves operation details and financial totals',()=>{const s=addTransaction(starter(),{id:'a',date:'2026-12-03',type:'expense',category:'groceries',value:'10',note:'test',items:[{name:'Хлеб',amount:1000}]});const a=mergeGroups(s,'food','ess');assert.deepEqual(a.transactions,s.transactions);const b=mergeCategories(a,'groceries','ess0');assert.deepEqual(b.transactions[0],{...s.transactions[0],category:'ess0'});assert.equal(summary(b,'2026-12').expense,summary(s,'2026-12').expense);assert.throws(()=>mergeGroups(s,'food','inc'));assert.throws(()=>mergeCategories(s,'groceries','salary'));assert.equal(s.transactions[0].category,'groceries')});
