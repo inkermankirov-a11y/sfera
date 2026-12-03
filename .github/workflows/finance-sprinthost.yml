@@ -21,6 +21,8 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Check single PHP installer
         run: php -l programma_rashodov/hosting/index.php
+      - name: Test invited registration
+        run: php programma_rashodov/tests/invites.test.php
       - name: Check bundled JS
         run: |
           python3 - <<'PY'
