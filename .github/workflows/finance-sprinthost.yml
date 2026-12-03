@@ -71,11 +71,12 @@ jobs:
           host=141.8.192.25
           expected='SHA256:X7vGkHWWZ15vKyRJksEwmpEw4QBkhopubeFOCMoBF+U'
           ssh-keyscan -T 10 -t ed25519 "$host" > "$dir/scanned"
-          while IFS= read -r line; do
-            printf '%s\n' "$line" > "$dir/candidate"
-            actual="$(ssh-keygen -lf "$dir/candidate" -E sha256 | awk '{print $2}')"
+          while read -r address type key extra; do
+            [[ "$type" == ssh-ed25519 && -n "$key" && -z "$extra" ]] || continue
+            printf '%s %s\n' "$type" "$key" > "$dir/candidate"
+            actual="$(ssh-keygen -lf "$dir/candidate" -E sha256 | awk '{print $2}')" || continue
             if [[ "$actual" == "$expected" ]]; then
-              cp "$dir/candidate" "$dir/known_hosts"
+              printf '%s %s %s\n' "$host" "$type" "$key" > "$dir/known_hosts"
               break
             fi
           done < "$dir/scanned"
