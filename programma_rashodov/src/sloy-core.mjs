@@ -12,7 +12,7 @@ export function estimate(x){
  return {plates,material,printHours,printing,modeling,cost,suggested,final,unit:final!==null&&qty>0?final/qty:null,days:printHours!==null&&design!==null?Math.ceil((printHours+design)/daily):null,missing};
 }
 export function settlement({revenue,myCost=0,partnerCost=0,myQty=0,qty=1,mode='revenue',rate=50,receiver='partner',transferred=0}){
- let mine=mode==='unit'?myQty*rate:mode==='ownPercent'?revenue/qty*myQty*rate/100:mode==='profit'?myCost+(revenue-myCost-partnerCost)*rate/100:revenue*rate/100;
+ let mine=mode==='production'?revenue/qty*myQty:mode==='unit'?myQty*rate:mode==='ownPercent'?revenue/qty*myQty*rate/100:mode==='profit'?myCost+(revenue-myCost-partnerCost)*rate/100:revenue*rate/100;
  const partner=revenue-mine;const due=receiver==='partner'?mine:-partner;return {mine,partner,myProfit:mine-myCost,partnerProfit:partner-partnerCost,due,remaining:due-transferred};
 }
 
@@ -27,8 +27,8 @@ export function personalEstimate(x){
  return {revenue,plastic,printing,modeling,other,cost,profit,unitCost:cost/q,unitProfit:profit/q,perGram:g>0?price/g:null,hours:hours+designHours,margin:revenue>0?profit/revenue*100:null};
 }
 export function jointEstimate(x,colors){
- const q=calcNum(x.qty),myQty=calcNum(x.myQty),price=calcNum(x.price),plate=calcNum(x.plate,1),reject=calcNum(x.reject,0),minutes=calcNum(x.minutes,0),myRate=calcNum(x.myRate,0),partnerRate=calcNum(x.partnerRate,0),myOther=calcNum(x.myOther,0),partnerOther=calcNum(x.partnerOther,0),myDesign=calcNum(x.myDesign,0),partnerDesign=calcNum(x.partnerDesign,0),rate=calcNum(x.rate),transferred=calcNum(x.transferred,0);
- if(!Number.isInteger(q)||q<1||!Number.isInteger(myQty)||myQty<0||myQty>q||!Number.isInteger(plate)||plate<1||reject===null||reject>=100||[price,minutes,myRate,partnerRate,myOther,partnerOther,myDesign,partnerDesign,rate,transferred].includes(null)||!['revenue','unit','ownPercent','profit'].includes(x.mode)||x.mode!=='unit'&&rate>100)return null;
+ const q=calcNum(x.qty),myQty=calcNum(x.myQty),price=calcNum(x.price),plate=calcNum(x.plate,1),reject=calcNum(x.reject,0),minutes=calcNum(x.minutes,0),myRate=calcNum(x.myRate,0),partnerRate=calcNum(x.partnerRate,0),myOther=calcNum(x.myOther,0),partnerOther=calcNum(x.partnerOther,0),myDesign=calcNum(x.myDesign,0),partnerDesign=calcNum(x.partnerDesign,0),rate=x.mode==='production'?0:calcNum(x.rate),transferred=calcNum(x.transferred,0);
+ if(!Number.isInteger(q)||q<1||!Number.isInteger(myQty)||myQty<0||myQty>q||!Number.isInteger(plate)||plate<1||reject===null||reject>=100||[price,minutes,myRate,partnerRate,myOther,partnerOther,myDesign,partnerDesign,rate,transferred].includes(null)||!['production','revenue','unit','ownPercent','profit'].includes(x.mode)||x.mode!=='unit'&&rate>100)return null;
  const partnerQty=q-myQty,attempts=n=>Math.ceil(n/(1-reject/100)),myAttempts=attempts(myQty),partnerAttempts=attempts(partnerQty),myPlates=Math.ceil(myAttempts/plate),partnerPlates=Math.ceil(partnerAttempts/plate);
  let myPlastic=0,partnerPlastic=0,grams=0,allGrams=0;
  for(const c of colors){const g=calcNum(c.grams),kg=calcNum(c.kg),w=calcNum(c.waste,0),share=calcNum(c.share,50);if(g===null||kg===null||w===null||share===null||share>100)return null;
