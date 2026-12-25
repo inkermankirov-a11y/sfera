@@ -9,6 +9,22 @@ if ($boundary === false) throw new RuntimeException('Sloy block not found');
 eval(substr($hosted, 5, $boundary - 5));
 foreach (['support', 'views', 'crm'] as $name) require __DIR__.'/../server/'.$name.'.php';
 
+// Exercise the real CRM request handler in a child PHP process because it
+// terminates requests with exit. All fixtures live in a temporary directory.
+if (($argv[1]??'')==='--crm-fixture') {
+    $request=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
+    $_GET=$request['get'];
+    $_POST=$request['post'];
+    $_FILES=[];
+    $_SESSION=['csrf'=>str_repeat('c',64)];
+    $_SERVER['REQUEST_METHOD']=$request['method'];
+    register_shutdown_function(function() {
+        fwrite(STDERR,"HTTP ".(http_response_code()?:200)."\n");
+    });
+    sloyCRM($request['private'],$request['uid'],$request['admin'],$request['users']);
+    exit;
+}
+
 function expectSloy(bool $condition, string $message): void {
     if (!$condition) throw new RuntimeException($message);
 }
@@ -47,4 +63,107 @@ try {
     if (is_dir($private.'/user-'.$uid)) rmdir($private.'/user-'.$uid);
     rmdir($private);
 }
+function crmRequest(string $private,array $users,string $owner,string $uid,string $order,?array $post=null):array {
+    $request=['private'=>$private,'users'=>$users,'uid'=>$uid,'admin'=>$uid===$owner,
+        'get'=>['owner'=>$owner,'order'=>$order],'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
+    if($post!==null)$request['post']['sloy_csrf']=str_repeat('c',64);
+    $process=proc_open([PHP_BINARY,__FILE__,'--crm-fixture'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    if(!is_resource($process))throw new RuntimeException('Cannot start CRM fixture');
+    fwrite($pipes[0],json_encode($request,JSON_THROW_ON_ERROR));fclose($pipes[0]);
+    $body=stream_get_contents($pipes[1]);fclose($pipes[1]);
+    $status=stream_get_contents($pipes[2]);fclose($pipes[2]);
+    $exit=proc_close($process);
+    expectSloy($exit===0&&preg_match('/\AHTTP (\d+)\s*\z/',$status,$match)===1,'CRM fixture failed: '.$status);
+    return [(int)$match[1],$body];
+}
+function saveAssignment(string $private,array $users,string $owner,string $order,string $path,string $login):void {
+    $x=readj($path);
+    [$status,$body]=crmRequest($private,$users,$owner,$owner,$order,[
+        'sloy_op'=>'save','revision'=>(string)$x['revision'],'customer'=>'Fixture customer',
+        'title'=>'Fixture order','status'=>'new','model'=>'unknown','partnerLogin'=>$login
+    ]);
+    expectSloy($status===303,'Assignment save failed: '.$body);
+}
+function removeFixtureTree(string $path):void {
+    foreach(scandir($path) as $entry) {
+        if($entry==='.'||$entry==='..')continue;
+        $child=$path.'/'.$entry;
+        if(is_dir($child)&&!is_link($child))removeFixtureTree($child);else unlink($child);
+    }
+    rmdir($path);
+}
+
+$owner=str_repeat('a',32);
+$partnerA=str_repeat('b',32);
+$partnerB=str_repeat('d',32);
+$order=str_repeat('e',32);
+$users=['owner'=>['id'=>$owner,'role'=>'admin'],'partnera'=>['id'=>$partnerA],'partnerb'=>['id'=>$partnerB]];
+$private=sys_get_temp_dir().'/sloy-privacy-test-'.bin2hex(random_bytes(8));
+mkdir($private,0700);
+try {
+    $root=sloyRoot($private,$owner,true);
+    $path=$root.'/order-'.$order.'.json';
+    $x=array_merge(sloyDefaults(),[
+        'id'=>$order,'customer'=>'Fixture customer','title'=>'Fixture order','created'=>gmdate('c'),
+        'revision'=>1,'quote'=>'','partnerUid'=>$partnerA,'partnerLogin'=>'partnera',
+        'comments'=>[['who'=>'Партнёр','text'=>'LEGACY_SECRET','date'=>'2026-01-01']],
+    ]);
+    writej($path,$x);
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&!str_contains($html,'LEGACY_SECRET'),'Legacy history must be hidden from partner');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'LEGACY_SECRET'),'Owner retains legacy history');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order,[
+        'sloy_op'=>'progress','progress'=>'printing','comment'=>'A_PRIVATE','partner_scope'=>''
+    ]);
+    expectSloy($status===303,'Legacy partner can create a scoped comment');
+    $x=readj($path);$scopeA=sloyPartnerScope($x);
+    expectSloy(sloyId($scopeA),'First comment creates assignment scope');
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,[
+        'sloy_op'=>'comment','comment'=>'OWNER_TO_A','partner_scope'=>$scopeA
+    ]);
+    expectSloy($status===303,'Owner sends scoped reply');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&str_contains($html,'A_PRIVATE')&&str_contains($html,'OWNER_TO_A')&&!str_contains($html,'LEGACY_SECRET'),'Partner sees only own assignment');
+    saveAssignment($private,$users,$owner,$order,$path,'partnera');
+    expectSloy(sloyPartnerScope(readj($path))===$scopeA,'Unchanged assignment retains conversation');
+    saveAssignment($private,$users,$owner,$order,$path,'partnerb');
+    $scopeB=sloyPartnerScope(readj($path));
+    expectSloy(sloyId($scopeB)&&$scopeB!==$scopeA,'Reassignment rotates scope');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerB,$order);
+    expectSloy($status===200&&!str_contains($html,'A_PRIVATE')&&!str_contains($html,'OWNER_TO_A')&&!str_contains($html,'LEGACY_SECRET'),'New partner starts clean');
+    [$status]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===403,'Previous partner cannot open reassigned order');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,[
+        'sloy_op'=>'comment','comment'=>'STALE_OWNER_SECRET','partner_scope'=>$scopeA
+    ]);
+    expectSloy($status===200&&!str_contains($html,'STALE_OWNER_SECRET')&&count(readj($path)['comments'])===3,'Stale owner tab cannot post into new assignment');
+    [$status]=crmRequest($private,$users,$owner,$partnerB,$order,[
+        'sloy_op'=>'progress','progress'=>'ready','comment'=>'B_PRIVATE','partner_scope'=>$scopeB
+    ]);
+    expectSloy($status===303,'New partner can comment');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerB,$order);
+    expectSloy($status===200&&str_contains($html,'B_PRIVATE')&&!str_contains($html,'A_PRIVATE'),'New conversation visible only in its scope');
+    saveAssignment($private,$users,$owner,$order,$path,'');
+    expectSloy(sloyPartnerScope(readj($path))==='','Removal clears active scope');
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,[
+        'sloy_op'=>'comment','comment'=>'OWNER_ONLY','partner_scope'=>''
+    ]);
+    expectSloy($status===303,'Unassigned owner message saved privately');
+    saveAssignment($private,$users,$owner,$order,$path,'partnera');
+    $scopeAgain=sloyPartnerScope(readj($path));
+    expectSloy(sloyId($scopeAgain)&&$scopeAgain!==$scopeA&&$scopeAgain!==$scopeB,'Returning partner gets new assignment');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order,[
+        'sloy_op'=>'progress','progress'=>'ready','comment'=>'STALE_PARTNER_SECRET','partner_scope'=>$scopeA
+    ]);
+    expectSloy($status===200&&count(readj($path)['comments'])===5,'Stale returning partner form rejected');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&!str_contains($html,'A_PRIVATE')&&!str_contains($html,'B_PRIVATE')&&!str_contains($html,'OWNER_ONLY'),'Returning partner sees no previous assignment');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    foreach(['LEGACY_SECRET','A_PRIVATE','OWNER_TO_A','B_PRIVATE','OWNER_ONLY'] as $message)
+        expectSloy($status===200&&str_contains($html,$message),'Owner retains '.$message);
+    expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
+} finally { removeFixtureTree($private); }
+
+echo "Sloy partner privacy tests passed.\n";
 echo "Sloy server tests passed.\n";

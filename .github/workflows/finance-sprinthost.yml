@@ -29,6 +29,11 @@ jobs:
         run: php -l programma_rashodov/hosting/index.php
       - name: Test invited registration
         run: php programma_rashodov/tests/invites.test.php
+      - name: Check Sloy server sources
+        working-directory: programma_rashodov
+        run: |
+          for file in sloy/server/*.php sloy/tests/*.php; do php -l "$file" || exit 1; done
+          php sloy/tests/server.test.php
       - name: Check bundled JS
         run: |
           python3 - <<'PY'
