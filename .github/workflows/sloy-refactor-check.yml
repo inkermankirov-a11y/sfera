@@ -1,0 +1,34 @@
+name: Sloy refactor checks
+on:
+  push:
+    branches: [refactor/sloy-structure]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/refactor/sloy-structure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: programma_rashodov
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Sloy build
+        run: node sloy/build.mjs --check
+      - name: JavaScript tests
+        run: node --test tests/*.test.mjs
+      - name: PHP syntax
+        run: |
+          php -l hosting/index.php
+          for file in sloy/server/*.php sloy/tests/*.php tests/*.php; do php -l "$file" || exit 1; done
+      - name: PHP tests
+        run: |
+          php tests/invites.test.php
+          php sloy/tests/server.test.php

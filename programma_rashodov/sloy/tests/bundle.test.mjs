@@ -28,3 +28,35 @@ test('Sloy builder repairs stale Sloy assets without touching Finance or public 
   assert.deepEqual(JSON.parse(repaired.slice(split)), payload);
   assert.match(payload.assets['src/sloy.mjs'], /\.\/index\.php\?asset=src\/sloy-core\.mjs/);
 });
+
+test('Sloy PHP sources exactly reproduce the hosted server block', () => {
+  const start = prefix.indexOf('/* Sloy CRM:');
+  const end = prefix.indexOf('function bundle()');
+  assert.ok(start >= 0 && end > start);
+  const names = ['support.php', 'views.php', 'crm.php'];
+  const sources = names.map(name => readFileSync(new URL('../server/' + name, import.meta.url), 'utf8'));
+  for (const source of sources) assert.ok(source.startsWith('<?php\n'));
+  assert.equal(sources.map(source => source.slice(6)).join(''), prefix.slice(start, end));
+  const stale = prefix.slice(0, start) + '/* Sloy CRM: deliberately isolated from personal-finance state.json. */\n// stale\n' + prefix.slice(end);
+  assert.equal(buildSloyBundle(stale + JSON.stringify(payload)), content);
+});
+
+test('Sloy routing, authorization and navigation keep the existing contracts', () => {
+  const crm = readFileSync(new URL('../server/crm.php', import.meta.url), 'utf8');
+  const views = readFileSync(new URL('../server/views.php', import.meta.url), 'utf8');
+  const support = readFileSync(new URL('../server/support.php', import.meta.url), 'utf8');
+  const route = prefix.indexOf("if(isset($_GET['sloy']))sloyCRM($private,$uid,$admin,$users);");
+  assert.ok(route > prefix.indexOf('if(!$currentUser||!accountAllowed($currentUser))'));
+  assert.ok(route > prefix.indexOf('$admin=isOwner($currentUser)'));
+  assert.ok(route < prefix.indexOf("$db=$dir.'/state.json'"));
+  assert.match(prefix, /\$admin\?'<a class="sloy-nav" href="\/finance\/\?sloy=1"/);
+  assert.ok(payload.html.includes('__SLOY_NAV__'));
+  assert.ok(views.includes('href="/finance/"'));
+  for (const view of ['clients', 'calc', 'partners']) assert.ok(crm.includes('&view=' + view));
+  assert.ok(crm.includes('sloyUrl($id,$isOwn?\'\':$owner)'));
+  assert.ok(crm.includes("checkcsrf($_POST['sloy_csrf']??null)"));
+  assert.ok(crm.includes("($x['partnerUid']??'')!==$uid"));
+  assert.ok(support.includes("'/user-'.$owner.'/sloy'"));
+  assert.ok(views.includes('/finance/index.php?asset=src/sloy.css'));
+  assert.ok(views.includes('/finance/index.php?asset=src/sloy.mjs'));
+});

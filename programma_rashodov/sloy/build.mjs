@@ -1,5 +1,5 @@
-// Synchronize only Sloy assets in the existing single-file Finance deployment.
-// Keep its PHP, HTML, other assets, and public asset URLs unchanged.
+// Synchronize Sloy PHP and assets in the existing single-file Finance deployment.
+// Keep the surrounding Finance PHP, HTML, other assets, and public URLs unchanged.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -9,11 +9,34 @@ const sourceImport = "'../calculators/sloy-core.mjs'";
 const hostedImport = "'./index.php?asset=src/sloy-core.mjs'";
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
+const serverStart = '/* Sloy CRM: deliberately isolated from personal-finance state.json. */';
+const serverEnd = 'function bundle()';
+const serverFiles = ['support.php', 'views.php', 'crm.php'];
+
+function buildServer(prefix) {
+  const start = prefix.indexOf(serverStart);
+  const end = prefix.indexOf(serverEnd);
+  if (start < 0 || end <= start ||
+      prefix.indexOf(serverStart, start + 1) !== -1 ||
+      prefix.indexOf(serverEnd, end + 1) !== -1) {
+    throw new Error('Expected exactly one Sloy PHP block in Finance');
+  }
+  const server = serverFiles.map(name => {
+    const source = read('./server/' + name);
+    if (!source.startsWith('<?php\n') || !source.endsWith('\n')) {
+      throw new Error('Invalid PHP source: ' + name);
+    }
+    return source.slice('<?php\n'.length);
+  }).join('');
+  if (!server.startsWith(serverStart)) throw new Error('Sloy PHP start marker is missing');
+  return prefix.slice(0, start) + server + prefix.slice(end);
+}
+
 export function buildSloyBundle(original) {
   const offset = original.indexOf(marker);
   if (offset < 0) throw new Error('Finance bundle marker is missing');
   const end = offset + marker.length;
-  const prefix = original.slice(0, end);
+  const prefix = buildServer(original.slice(0, end));
   const bundle = JSON.parse(original.slice(end));
   if (!bundle.assets || typeof bundle.assets !== 'object') {
     throw new Error('Finance asset map is missing');
@@ -51,6 +74,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   } else {
     writeFileSync(target, result);
-    console.log('Sloy assets updated in hosting/index.php');
+    console.log('Sloy PHP and assets updated in hosting/index.php');
   }
 }
