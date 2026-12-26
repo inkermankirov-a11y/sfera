@@ -34,6 +34,7 @@ jobs:
         run: |
           for file in sloy/server/*.php sloy/tests/*.php; do php -l "$file" || exit 1; done
           php sloy/tests/server.test.php
+          php sloy/tests/farm.test.php
       - name: Check bundled JS
         run: |
           python3 - <<'PY'

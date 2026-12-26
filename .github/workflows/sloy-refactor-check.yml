@@ -1,13 +1,13 @@
 name: Sloy refactor checks
 on:
   push:
-    branches: [refactor/sloy-structure]
+    branches: [refactor/sloy-structure, feature/sloy-farm]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
-    if: github.ref == 'refs/heads/refactor/sloy-structure'
+    if: github.ref == 'refs/heads/refactor/sloy-structure' || github.ref == 'refs/heads/feature/sloy-farm'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -32,3 +32,4 @@ jobs:
         run: |
           php tests/invites.test.php
           php sloy/tests/server.test.php
+          php sloy/tests/farm.test.php

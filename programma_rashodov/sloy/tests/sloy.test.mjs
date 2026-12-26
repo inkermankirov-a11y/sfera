@@ -9,3 +9,11 @@ test('личный быстрый расчёт без партнёра',()=>{con
 test('совместный расчёт: контрольный пример и раздельные затраты',()=>{const x={qty:1000,myQty:1000,price:1050,plate:1,mode:'revenue',rate:50,receiver:'partner'};const r=jointEstimate(x,[{grams:60,kg:1000,payer:'me'}]);assert.equal(r.due,525000);assert.equal(r.myProfit,465000);assert.equal(r.partnerProfit,525000);assert.equal(jointEstimate(x,[{grams:60,kg:2000,payer:'me'}]).due,525000);const split=jointEstimate({...x,qty:10,myQty:7,price:100,plate:4,minutes:60,myRate:10,partnerRate:20},[{grams:20,kg:1000,waste:5,payer:'own'},{grams:10,kg:2000,waste:0,payer:'half'}]);assert.equal(split.myPlates,2);assert.equal(split.partnerPlates,1);assert.equal(split.myPlastic,250);assert.equal(split.partnerPlastic,165);assert.equal(split.myPrinting,20);assert.equal(split.partnerPrinting,20);assert.equal(split.totalCost,455);assert.equal(split.due,500)});
 
 test('распределение выручки по тиражу меняет обе доли, фиксированный процент не меняется',()=>{const x={qty:1000,myQty:246,price:1050,plate:1,mode:'production',receiver:'partner'};const colors=[{grams:60,kg:1000,payer:'own'}];const r=jointEstimate(x,colors);assert.equal(r.revenue,1050000);assert.equal(r.mine,258300);assert.equal(r.partner,791700);assert.equal(r.myPlastic,14760);assert.equal(r.partnerPlastic,45240);assert.equal(r.due,258300);assert.equal(jointEstimate({...x,myQty:754},colors).mine,791700);assert.equal(jointEstimate({...x,mode:'revenue',rate:50},colors).mine,525000);assert.equal(jointEstimate({...x,myQty:0},colors).mine,0);assert.equal(jointEstimate({...x,myQty:1000},colors).partner,0)});
+
+test('заказ: разные материалы и цвета, отходы на стол, согласованная цена отдельно',()=>{
+ const rows=[{type:'PETG',color:'blue',grams:'30',kg:'1200',waste:'5'},{type:'PLA',color:'red',grams:'10',kg:'800',waste:'2'},{type:'PLA',color:'green',grams:'5',kg:'1000',waste:'0'}];
+ const x={qty:2,plate:2,plateHours:3,printRate:30,model:'ready',quote:5500};
+ const v=estimate(x,rows);assert.equal(v.material,105.6);assert.equal(v.final,5500);assert.equal(v.unit,2750);
+ assert.equal(estimate(x,[...rows,{type:'PLA',color:'black',grams:'2',kg:'',waste:''}]).suggested,null);
+ assert.equal(estimate({qty:2,plate:2,grams:45,kg:1000,model:'ready',plateHours:3,printRate:30}).material,90);
+});
