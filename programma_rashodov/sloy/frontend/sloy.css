@@ -110,3 +110,16 @@
 .workshop-usage-row button{margin:0}.workshop-job{border-top:1px solid #dfe5ec;padding:12px 0}
 .workshop-actions{justify-content:flex-start}.workshop-actions label{min-width:170px}
 @media(max-width:600px){.workshop-usage-row{grid-template-columns:1fr 1fr}.workshop-usage-row label:first-child{grid-column:1/-1}.workshop-head h1{font-size:1.55rem}}
+
+/* One compact row per warehouse, material, brand and color. */
+.stock-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;padding:12px 16px}
+.stock-summary .farm-metric strong{font-size:18px}.stock-summary-note{grid-column:1/-1;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:8px}
+.stock-list{padding:4px 14px}.stock-warehouse{font-size:13px;color:var(--muted);margin:10px 0 3px;padding:5px 0}
+.stock-group{border-bottom:1px solid var(--line);margin:0;padding:0}.stock-group:last-child{border-bottom:0}
+.stock-group>summary{list-style:none;display:grid;grid-template-columns:28px minmax(0,1fr) 58px minmax(80px,110px) minmax(90px,130px) 15px;align-items:center;gap:12px;padding:9px 0;margin:0;cursor:pointer;font-size:13px}
+.stock-group>summary::-webkit-details-marker{display:none}.stock-group>summary:focus-visible{outline:2px solid #e87931;outline-offset:3px}
+.stock-swatch{display:block;width:27px;height:27px;border:1px solid #97a3b3;border-radius:6px;box-shadow:inset 0 0 0 1px #ffffff38}
+.stock-group strong,.stock-group small{display:block;overflow-wrap:anywhere}.stock-group-name strong{font-size:14px}.stock-group small{font-weight:400;color:var(--muted);font-size:11px;line-height:1.35}
+.stock-count,.stock-rest{font-variant-numeric:tabular-nums;text-align:right}.stock-price{text-align:right;font-size:12px;color:var(--muted);font-weight:400}.stock-chevron{color:var(--muted);text-align:right;font-size:17px}.stock-group[open] .stock-chevron{transform:rotate(180deg)}
+.stock-items{background:#f5f7fa;border-radius:7px;padding:4px 10px;margin:0 0 8px 40px}.stock-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(76px,105px) minmax(82px,120px) auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}.stock-item:last-child{border:0}.stock-item .button{padding:5px 9px;font-size:12px}
+@media(max-width:650px){.stock-summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px}.stock-summary .farm-metric strong{font-size:15px}.stock-list{padding:3px 10px}.stock-group>summary{grid-template-columns:24px minmax(0,1fr) 40px 72px 12px;gap:7px;padding:8px 0}.stock-swatch{width:24px;height:24px}.stock-price{display:none}.stock-group-name strong{font-size:13px}.stock-count,.stock-rest{font-size:12px}.stock-items{margin-left:0}.stock-item{grid-template-columns:minmax(0,1fr) 66px auto;gap:6px}.stock-item>span:nth-of-type(2){display:none}}

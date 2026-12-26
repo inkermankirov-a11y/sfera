@@ -1,6 +1,69 @@
 <?php
 function workshopHeading(string $title,string $url,string $label):string{return '<div class="workshop-head"><h1>'.e($title).'</h1><a class="button pink" href="'.e($url).'">'.e($label).'</a></div>';}
 function workshopForm(array $db,string $op,string $view,string $id='',string $item=''):string{return '<form method="post" action="'.e(workshopUrl($view,$id)).'">'.sloyHidden($op,(string)$db['revision']).'<input type="hidden" name="item_id" value="'.e($item).'">';}
+// Display-only grouping: actual spool IDs and stock ledger are never changed.
+function workshopColor(string $name):array{
+ $palette=[
+  ['~ч[её]рн|black|graphite|графит~iu','#20242b',0],
+  ['~бел|white~iu','#ffffff',1],
+  ['~серебр|silver~iu','#b8bec7',3],
+  ['~сер[ыо]|gray|grey~iu','#838a92',2],
+  ['~телес|beige|беж|skin~iu','#e9bc9c',4],
+  ['~коричнев|brown~iu','#825338',5],
+  ['~красн|red~iu','#d93040',6],
+  ['~оранж|orange~iu','#f17b20',7],
+  ['~золот|gold~iu','#d8a52c',8],
+  ['~ж[её]лт|yellow~iu','#f3d13b',9],
+  ['~салатов|lime~iu','#9cd948',10],
+  ['~зел[её]н|green~iu','#29a35a',11],
+  ['~бирюз|turquoise|teal~iu','#27b8b2',12],
+  ['~голуб|light blue|cyan~iu','#61bde8',13],
+  ['~син[ийе]|blue~iu','#2864cc',14],
+  ['~фиолет|purple|violet~iu','#8452b5',15],
+  ['~розов|pink~iu','#e98ab4',16],
+  ['~медн|copper~iu','#b97448',17],
+  ['~прозрач|transparent|clear~iu','#e6edf2',18]
+ ];
+ $hits=[];$rank=99;
+ foreach(preg_split('~[,/;]+~u',$name)?:[] as $part){
+  if(preg_match('~^\s*#([a-f0-9]{6})\s*$~i',$part,$m)){$hits[]='#'.$m[1];continue;}
+  foreach($palette as [$pattern,$hex,$r])if(preg_match($pattern,$part)){$hits[]=$hex;$rank=min($rank,$r);break;}
+ }
+ $hits=array_values(array_unique($hits));$count=count($hits);
+ if(!$count)return ['background'=>'repeating-linear-gradient(45deg,#e1e5eb 0 5px,#fafafa 5px 10px)','rank'=>99];
+ if($count===1)return ['background'=>$hits[0],'rank'=>$rank];
+ $stops=[];foreach($hits as $i=>$hex)$stops[]=$hex.' '.round(100*$i/$count,2).'% '.round(100*($i+1)/$count,2).'%';
+ return ['background'=>'linear-gradient(135deg,'.implode(',',$stops).')','rank'=>50+$rank];
+}
+function workshopStockGroups(array $rows):array{
+ $groups=[];
+ foreach($rows as $id=>$v){
+  $key=json_encode([$v['warehouse']??'',trim($v['material']),trim($v['brand']),trim($v['color'])],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+  if(!isset($groups[$key]))$groups[$key]=['warehouse'=>$v['warehouse']??'','material'=>$v['material'],'brand'=>$v['brand'],'color'=>$v['color'],'swatch'=>workshopColor($v['color']),'items'=>[],'grams'=>0,'known'=>0,'unknown'=>0,'full'=>0,'low'=>0,'prices'=>[],'purchase'=>0,'purchaseKnown'=>0];
+  $g=&$groups[$key];$g['items'][$id]=$v;
+  if($v['remaining']===null)$g['unknown']++;else{$g['known']++;$g['grams']+=$v['remaining'];if($v['weight']!==null&&$v['weight']===$v['remaining'])$g['full']++;if($v['remaining']<=$v['minimum'])$g['low']++;}
+  $g['prices'][$v['price']===null?'unknown':(string)$v['price']]=$v['price'];
+  $purchase=$v['purchase']??($v['price']!==null&&$v['weight']!==null?(int)round($v['price']*$v['weight']/100000):null);
+  if($purchase!==null){$g['purchase']+=$purchase;$g['purchaseKnown']++;}unset($g);
+ }
+ $groups=array_values($groups);$warehouses=['home'=>0,'work'=>1,''=>2];
+ usort($groups,fn($a,$b)=>[($warehouses[$a['warehouse']]??3),strtolower($a['material']),strtolower($a['brand']),$a['swatch']['rank'],$a['color']]<=>[($warehouses[$b['warehouse']]??3),strtolower($b['material']),strtolower($b['brand']),$b['swatch']['rank'],$b['color']]);
+ return $groups;
+}
+function workshopMass(int $hundredths):string{
+ if($hundredths>=100000&&$hundredths%100===0)return rtrim(rtrim(number_format($hundredths/100000,3,',',''),'0'),',').' кг';
+ return rtrim(rtrim(number_format($hundredths/100,2,',',' '),'0'),',').' г';
+}
+function workshopStockGroupView(array $g):string{
+ $count=count($g['items']);$rest=$g['known']?workshopMass($g['grams']):'—';
+ $price=count($g['prices'])===1?reset($g['prices']):null;
+ $priceText=$price!==null?farmMoney($price).' / кг':(count($g['prices'])>1?'Разные цены':'Цена не указана');
+ $s='<details class="stock-group"><summary><span class="stock-swatch" aria-hidden="true" style="background:'.e($g['swatch']['background']).'"></span><span class="stock-group-name"><strong>'.e($g['color']).'</strong><small>'.e(implode(' · ',array_filter([$g['material'],$g['brand']],fn($value)=>$value!==''))).'</small></span><span class="stock-count"><strong>'.$count.'</strong><small>шт.</small></span><span class="stock-rest"><strong>'.e($rest).'</strong>'.($g['unknown']?'<small>'.$g['unknown'].' без веса</small>':'').($g['low']?'<small>'.$g['low'].' мало</small>':'').'</span><span class="stock-price">'.e($priceText).'</span><span class="stock-chevron" aria-hidden="true">⌄</span></summary><div class="stock-items">';
+ $n=0;foreach($g['items'] as $id=>$v){$n++;$itemRest=$v['remaining']===null?'Вес не уточнён':workshopMass($v['remaining']);$meta=trim(implode(' · ',array_filter([$v['location'],$v['slot'],$v['date'],$v['note']??''],fn($value)=>$value!=='')));
+  $s.='<div class="stock-item"><div><strong>Катушка '.$n.'</strong>'.($meta!==''?'<small>'.e($meta).'</small>':'').'</div><span>'.e($itemRest).'</span><span>'.e($v['price']===null?'—':farmMoney($v['price']).' / кг').'</span><a class="button secondary" href="'.e(workshopUrl('stock',$id)).'">Изменить</a></div>';
+ }
+ return $s.'</div></details>';
+}
 function workshopStockView(array $db,string $id):string{
  if($id!==''){
   if($id!=='new'&&!isset($db['spools'][$id]))fail(404,'Spool not found');$x=$db['spools'][$id]??[];
@@ -13,8 +76,11 @@ function workshopStockView(array $db,string $id):string{
  $s=workshopHeading('Склад',workshopUrl('stock','new'),'+ Катушка').'<div class="workshop-actions">';foreach([''=>'Все','home'=>'Дом','work'=>'Работа','unknown'=>'Не указан'] as $k=>$label)$s.='<a class="button '.($filter===$k?'':'secondary').'" href="'.e(workshopUrl('stock').($k!==''?'&warehouse='.$k:'')).'">'.e($label).'</a>';$s.='</div>';
  $grams=0;$low=0;$unknown=0;$purchase=0;$value=0;$valueUnknown=0;$full=0;
  foreach($rows as $v){if($v['remaining']===null)$unknown++;else{$grams+=$v['remaining'];if($v['remaining']<=$v['minimum'])$low++;if($v['weight']!==null&&$v['remaining']===$v['weight'])$full++;}$purchase+=$v['purchase']??(($v['price']!==null&&$v['weight']!==null)?(int)round($v['price']*$v['weight']/100000):0);if($v['price']!==null&&$v['remaining']!==null)$value+=(int)round($v['price']*$v['remaining']/100000);else $valueUnknown++;}
- $s.='<section class="panel summary"><div class="grid three">'.farmMetric('Катушек',(string)count($rows)).farmMetric('Известный остаток',farmNumber($grams).' г').farmMetric('Полные по весу',(string)$full).farmMetric('Заканчиваются',(string)$low).farmMetric('Вес не уточнён',(string)$unknown).farmMetric('Известная стоимость закупок',farmMoney($purchase)).farmMetric('Стоимость известного остатка',farmMoney($value)).farmMetric('Стоимость остатка не уточнена',(string)$valueUnknown).'</div></section><section class="panel">';
- foreach($rows as $key=>$v){$rest=$v['remaining']===null?'Вес не уточнён':farmNumber($v['remaining']).' г';$s.='<div class="order"><div><a href="'.e(workshopUrl('stock',$key)).'"><strong>'.e(workshopSpoolName($v)).'</strong></a><br><small>'.e(workshopWarehouse($v).' · '.trim($v['location'].' '.$v['slot'])).'</small>'.(!empty($v['note'])?'<br><small>'.e($v['note']).'</small>':'').'</div><div class="order-list-meta"><strong>'.e($rest).'</strong><small>'.e($v['price']===null?'Цена за кг не указана':farmMoney($v['price']).' / кг').'</small>'.(isset($v['purchase'])?'<small>Куплено: '.e(farmMoney($v['purchase'])).'</small>':'').'</div></div>';}
+ $groups=workshopStockGroups($rows);
+ $s.='<section class="panel stock-summary"><div>'.farmMetric('Катушки',(string)count($rows)).'</div><div>'.farmMetric('Материалы / цвета',(string)count($groups)).'</div><div>'.farmMetric('Известный остаток',workshopMass($grams)).'</div><div>'.farmMetric('Известная стоимость закупок',farmMoney($purchase)).'</div><div class="stock-summary-note">Полные: '.$full.' · Заканчиваются: '.$low.' · Без веса: '.$unknown.' · Стоимость известного остатка: '.e(farmMoney($value)).($valueUnknown?' ('.$valueUnknown.' без оценки)':'').'</div></section><section class="panel stock-list">';
+ $last=null;foreach($groups as $g){if($last!==$g['warehouse']){$last=$g['warehouse'];if($filter==='')$s.='<h2 class="stock-warehouse">'.e(workshopWarehouse($g)).'</h2>';}
+  $s.=workshopStockGroupView($g);
+ }
  if(!$rows)$s.='<p class="muted">На выбранном складе пока нет катушек.</p>';
  return $s.'</section><details class="panel"><summary>Импорт партии</summary>'.workshopForm($db,'spool_import','stock').sloyField([],'batch','Уникальное название партии').'<label>Список катушек (JSON)<textarea name="import" maxlength="100000" required></textarea></label><p class="fieldnote">Импорт добавляет отдельные катушки, не заменяя имеющиеся. Повторный импорт той же партии блокируется.</p><button>Импортировать</button></form></details>';
 }

@@ -153,5 +153,13 @@ try{
  $import['revision']='6';[$status]=farmFixture($private,$owners,$a,$a,['view'=>'stock'],$import);farmExpect($status===200&&workshopRead($root)===$w,'Duplicate import blocked');
  $unknownId=array_keys($w['spools'])[4];$job['revision']='6';$job['spool']=[$unknownId];$job['grams']=['10'];
  [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],$job);farmExpect($status===200&&workshopRead($root)===$w,'Unknown balance cannot be deducted');
+ // The compact list is a projection; grouped spools keep their editable IDs.
+ $before=workshopRead($root);$groups=workshopStockGroups($before['spools']);$blue=array_values(array_filter($groups,fn($g)=>$g['color']==='Blue'))[0];
+ farmExpect(count($groups)===4&&count($blue['items'])===2&&$blue['grams']===200000&&$blue['full']===2,'Identical spools group without losing quantity');
+ farmExpect(workshopColor('Чёрный')['background']==='#20242b'&&workshopColor('Белый')['background']==='#ffffff'&&workshopColor('Серебряный')['background']==='#b8bec7','Named filament swatches');
+ farmExpect(str_contains(workshopColor('золотой, зелёный, синий')['background'],'linear-gradient')&&str_contains(workshopColor('unknown')['background'],'repeating-linear-gradient'),'Multi-color and unknown swatches');
+ farmExpect(workshopMass(500000)==='5 кг'&&workshopMass(12345)==='123,45 г'&&workshopMass(0)==='0 г','Compact mass formatting');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'stock','warehouse'=>'home']);farmExpect($status===200&&substr_count($html,'class="stock-group"')===1&&substr_count($html,'class="stock-item"')===2&&str_contains($html,'2 кг'),'One collapsed group with two underlying entries');
+ farmExpect(workshopRead($root)===$before,'Display grouping is read-only');
 }finally{farmClean($private);}
 echo "Sloy farm tests passed.\n";
