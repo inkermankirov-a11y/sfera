@@ -22,12 +22,23 @@ function farmPrinterForm(array $db,string $id):string{
  sloyField($x,'loan_start','Дата начала','date').sloyField($x,'loan_months','Срок, месяцев','number','min="1" max="600" step="1"').
  farmNumberField($x,'loan_monthly','Платёж по графику, ₽').farmNumberField($x,'loan_paid_before','Выплачено до начала учёта, ₽').sloyArea($x,'loan_note','Примечание к кредиту').'</div><p class="muted">Окупаемость оборудования и платежи по кредиту учитываются отдельно.</p></section><button>Сохранить принтер</button></form>';
 }
-function farmCard(array $db,string $id):string{
+// Catalogue photos are selected by model, not by private printer IDs or account data.
+function farmPhotoKey(string $model):string{
+ $key=strtolower(preg_replace('/[^a-z0-9]/i','',$model));
+ if(in_array($key,['kingroonklp1230','kingroonklp1','klp1230','klp1'],true))return 'kingroon';
+ if(in_array($key,['bambulabp1scombo','bambup1scombo','p1scombo'],true))return 'bambu-combo';
+ return '';
+}
+function farmPhoto(array $p):string{
+ $key=farmPhotoKey($p['model']);
+ return $key!==''?'<div class="farm-photo farm-photo-'.e($key).'" role="img" aria-label="'.e('Фото модели '.$p['model']).'"></div>':'<div class="farm-photo farm-photo-empty" aria-hidden="true">Нет фото</div>';
+}
+function farmCard(array $db,string $id,bool $detail=false):string{
  $p=$db['printers'][$id];$t=farmTotals($db,$id);
- return '<article class="panel farm-card"><div class="farm-card-title"><div><h2>'.e($p['name']).'</h2><small>'.e($p['model']).'</small></div><span class="tag">'.e(farmStatuses()[$p['status']]).'</span></div>'.
+ return '<article class="panel farm-card'.($detail?' farm-detail':'').'">'.farmPhoto($p).'<div class="farm-card-body"><div class="farm-card-title"><div><h2><a href="'.e(farmUrl($id)).'">'.e($p['name']).'</a></h2>'.($p['name']!==$p['model']?'<small>'.e($p['model']).'</small>':'').'</div><span class="tag">'.e(farmStatuses()[$p['status']]).'</span></div>'.
  ($p['location']!==''?'<p class="muted">'.e($p['location']).'</p>':'').'<div class="farm-metrics">'.farmMetric('Вложено',farmMoney($t['invested'])).farmMetric('Возвращено',farmMoney($t['recovered'])).farmMetric('Осталось вернуть',farmMoney($t['remaining'])).farmMetric('Наработка',$t['hours']===null?farmHours($t['loggedHours']).' учтено':farmHours($t['hours'])).'</div>'.
  farmProgress($t['percent']).($p['funding']!=='own'?'<div class="farm-credit"><strong>Кредит</strong><div class="farm-metrics">'.farmMetric('Выплачено',farmMoney($t['paid'])).farmMetric('Остаток по договору',farmMoney($t['loanRemaining'])).farmMetric('Ежемесячный платёж',farmMoney($p['loan_monthly'])).farmMetric('Срок',$p['loan_months']===null?'Не указан':$p['loan_months'].' мес.').'</div>'.($p['loan_total']!==null&&$p['loan_total']>0?'<div class="farm-meter" role="progressbar" aria-label="Кредит" aria-valuenow="'.e(round(min(100,100*$t['paid']/$p['loan_total']))).'" aria-valuemin="0" aria-valuemax="100"><span style="width:'.e(min(100,100*$t['paid']/$p['loan_total'])).'%"></span></div>':'').'</div>':'').
- '<a class="button secondary" href="'.e(farmUrl($id)).'">Карточка и история</a></article>';
+ ($detail?'':'<a class="button secondary farm-open" href="'.e(farmUrl($id)).'">Открыть</a>').'</div></article>';
 }
 function farmEventForms(array $db,string $id):string{
  $labels=['hours'=>['Наработка','Часы печати'],'maintenance'=>['Обслуживание','Стоимость, ₽'],'payment'=>['Платёж по кредиту','Сумма, ₽']];
@@ -57,9 +68,10 @@ function farmAllocationForm(array $db,array $order):string{
 function farmView(array $db,array $orders,string $id='',string $oid=''):string{
  if($oid!=='')return farmAllocationForm($db,$orders[$oid]);
  if($id==='new')return '<a href="'.e(farmUrl()).'">← Ферма</a><h1>Новый принтер</h1>'.farmPrinterForm($db,$id);
- if($id!==''){$t=farmTotals($db,$id);return '<a href="'.e(farmUrl()).'">← Ферма</a><h1>'.e($db['printers'][$id]['name']).'</h1>'.farmCard($db,$id).'<section class="panel"><div class="farm-metrics">'.farmMetric('Обслуживание',farmMoney($t['maintenance'])).farmMetric('Учтено заказов',(string)$t['orders']).'</div></section>'.farmEventForms($db,$id).farmEventHistory($db,$id).farmAllocationHistory($db,$id).'<details class="panel"><summary>Редактировать паспорт и кредит</summary>'.farmPrinterForm($db,$id).'</details>';}
+ if($id!==''){$t=farmTotals($db,$id);return '<a href="'.e(farmUrl()).'">← Ферма</a><h1>'.e($db['printers'][$id]['name']).'</h1>'.farmCard($db,$id,true).'<section class="panel"><div class="farm-metrics">'.farmMetric('Обслуживание',farmMoney($t['maintenance'])).farmMetric('Учтено заказов',(string)$t['orders']).'</div></section>'.farmEventForms($db,$id).farmEventHistory($db,$id).farmAllocationHistory($db,$id).'<details class="panel"><summary>Редактировать паспорт и кредит</summary>'.farmPrinterForm($db,$id).'</details>';}
  $invested=0;$recovered=0;$unknown=0;foreach($db['printers'] as $pid=>$p){$t=farmTotals($db,$pid);if($t['invested']===null)$unknown++;else $invested+=$t['invested'];$recovered+=$t['recovered'];}
- $s='<div class="farm-heading"><h1>Моя ферма</h1><a class="button pink" href="'.e(farmUrl('new')).'">+ Принтер</a></div><section class="panel summary"><div class="farm-metrics">'.farmMetric('Принтеров',(string)count($db['printers'])).farmMetric('Вложено (известно)',farmMoney($invested)).farmMetric('Возвращено',farmMoney($recovered)).'</div>'.($unknown?'<p>Стоимость не указана у '.e($unknown).' принтеров.</p>':'').'</section><div class="farm-cards">';
+ $s='<div class="farm-heading"><h1>Моя ферма</h1><a class="button pink" href="'.e(farmUrl('new')).'">+ Принтер</a></div><section class="panel summary"><div class="farm-metrics">'.farmMetric('Принтеров',(string)count($db['printers'])).farmMetric('Вложено (известно)',farmMoney($invested)).farmMetric('Возвращено',farmMoney($recovered)).'</div>'.($unknown?'<p>Стоимость не указана у '.e($unknown).' принтеров.</p>':'').'</section><div class="farm-layout-controls" role="group" aria-label="Вид фермы">'.
+ '<button type="button" class="secondary" data-farm-layout="list" aria-pressed="false">Список</button><button type="button" class="secondary" data-farm-layout="tiles" aria-pressed="false">Плитка</button><button type="button" class="secondary" data-farm-layout="cards" aria-pressed="true">Карточки</button></div><div class="farm-cards" data-farm-gallery="cards">';
  foreach($db['printers'] as $pid=>$p)$s.=farmCard($db,$pid);
  $s.='</div>';
  if(!$db['printers']){$s.='<section class="panel"><h2>Первое заполнение</h2><p class="muted">Добавьте принтер вручную или вставьте подготовленный приватный JSON. Импорт доступен только для пустой фермы.</p>'.farmForm($db,'farm_import').'<label>Загрузить приватный JSON<input type="file" name="import_file" accept=".json,application/json"></label><label>Или вставить JSON с карточками<textarea name="import" maxlength="100000" rows="8" placeholder="[]"></textarea></label><button>Импортировать</button></form></section>';}

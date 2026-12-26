@@ -92,3 +92,21 @@ if(uploadForm&&form){
  fileInput.addEventListener('change',()=>sendFiles([...fileInput.files]));
  uploadForm.addEventListener('submit',event=>{event.preventDefault();sendFiles([...fileInput.files])});
 }
+
+// Farm view preference changes only presentation; no server or printer data writes.
+const farmGallery=document.querySelector('[data-farm-gallery]');
+if(farmGallery){
+ const layouts=[...document.querySelectorAll('[data-farm-layout]')],valid=['list','tiles','cards'],key='sloy.farm.layout';
+ function setFarmLayout(layout){
+  if(!valid.includes(layout))layout='cards';
+  farmGallery.dataset.farmGallery=layout;
+  for(const button of layouts)button.setAttribute('aria-pressed',String(button.dataset.farmLayout===layout));
+ }
+ let saved='cards';
+ try{saved=localStorage.getItem(key)||saved}catch{}
+ setFarmLayout(saved);
+ for(const button of layouts)button.addEventListener('click',()=>{
+  setFarmLayout(button.dataset.farmLayout);
+  try{localStorage.setItem(key,farmGallery.dataset.farmGallery)}catch{}
+ });
+}
