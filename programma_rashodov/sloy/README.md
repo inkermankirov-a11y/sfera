@@ -75,3 +75,12 @@ php sloy/tests/server.test.php
 Фактическая оплата и затраты по заказу вводятся владельцем; одна запись
 распределения на заказ, повторное сохранение заменяет предыдущую запись.
 Доли рассчитываются в копейках, без превышения прибыли.
+
+### Workshop
+Owner-only private `workshop.json` tracks spools, actual print jobs (including failed
+runs), model records and stock adjustments, under the existing private Sloy
+root. Stock deductions and reversals share a revision-checked atomic ledger.
+Model files reuse the private file pool and the existing 512 MiB quota.
+Print journal time augments manual farm time; do not enter the same hours twice.
+Production statistics use print dates; financial summaries use order creation
+dates and cumulative receipts (not dated cash flow). Missing costs are explicit.

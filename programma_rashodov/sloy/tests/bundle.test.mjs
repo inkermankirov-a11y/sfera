@@ -33,7 +33,7 @@ test('Sloy PHP sources exactly reproduce the hosted server block', () => {
   const start = prefix.indexOf('/* Sloy CRM:');
   const end = prefix.indexOf('function bundle()');
   assert.ok(start >= 0 && end > start);
-  const names = ['support.php', 'views.php', 'farm.php', 'farm-views.php', 'crm.php'];
+  const names = ['support.php', 'views.php', 'farm.php', 'farm-views.php', 'workshop.php', 'workshop-views.php', 'crm.php'];
   const sources = names.map(name => readFileSync(new URL('../server/' + name, import.meta.url), 'utf8'));
   for (const source of sources) assert.ok(source.startsWith('<?php\n'));
   assert.equal(sources.map(source => source.slice(6)).join(''), prefix.slice(start, end));
@@ -53,7 +53,7 @@ test('Sloy routing, authorization and navigation keep the existing contracts', (
   assert.ok(payload.html.includes('__SLOY_NAV__'));
   assert.ok(views.includes('href="/finance/"'));
   assert.ok(!views.includes('&view=partners'));
-  for (const view of ['clients', 'calc', 'farm']) assert.ok(views.includes('&view=' + view));
+  for (const view of ['clients', 'calc', 'farm', 'stock', 'models', 'stats']) assert.ok(views.includes('&view=' + view));
   assert.ok(crm.includes('sloyUrl($id,$isOwn?\'\':$owner)'));
   assert.ok(crm.includes("checkcsrf($_POST['sloy_csrf']??null)"));
   assert.ok(crm.includes("($x['partnerUid']??'')!==$uid"));
@@ -141,4 +141,11 @@ test('Order extensions stay compact, and file total is returned with the refresh
   assert.match(crm,/sloyFileList\(\$uploaded,\$id\)/);
   assert.match(js,/fileList\.innerHTML=result\.html/);
   assert.match(view,/rel="noopener noreferrer"/);
+});
+
+test('Workshop routes remain owner-only and actual usage rows are repeatable', () => {
+  const crm = readFileSync(new URL('../server/crm.php', import.meta.url), 'utf8');
+  assert.match(crm, /if\(!\$isOwn\)fail\(403,'Workshop access denied'\)/);
+  assert.match(payload.assets['src/sloy.mjs'], /data-workshop-add/);
+  assert.match(payload.assets['src/sloy.mjs'], /usage.children.length<40/);
 });

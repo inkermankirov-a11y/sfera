@@ -105,6 +105,14 @@ if(partsList){
  refresh();
 }
 
+// Actual material rows for print records.
+const usage=document.querySelector('[data-workshop-usage]');
+if(usage){
+ const add=document.querySelector('[data-workshop-add]'),template=document.querySelector('[data-workshop-template]');
+ add.addEventListener('click',()=>{if(usage.children.length<40){usage.append(template.content.cloneNode(true));add.disabled=usage.children.length>=40}});
+ usage.addEventListener('click',event=>{const btn=event.target.closest('[data-workshop-remove]');if(btn){btn.closest('[data-workshop-row]').remove();add.disabled=false}});
+}
+
 // Farm view preference changes only presentation; no server or printer data writes.
 const farmGallery=document.querySelector('[data-farm-gallery]');
 if(farmGallery){

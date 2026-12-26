@@ -11,7 +11,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 const serverStart = '/* Sloy CRM: deliberately isolated from personal-finance state.json. */';
 const serverEnd = 'function bundle()';
-const serverFiles = ['support.php', 'views.php', 'farm.php', 'farm-views.php', 'crm.php'];
+const serverFiles = ['support.php', 'views.php', 'farm.php', 'farm-views.php', 'workshop.php', 'workshop-views.php', 'crm.php'];
 
 function buildServer(prefix) {
   const start = prefix.indexOf(serverStart);

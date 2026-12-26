@@ -36,7 +36,7 @@ function farmPrinter(array $input,string $id):array{
 }
 function farmTotals(array $db,string $id):array{
  $p=$db['printers'][$id];$invested=$p['purchase']===null?null:$p['purchase']+($p['capital']??0);
- $recovered=$p['recovered']??0;$hours=$p['initial_hours'];$loggedHours=0;$paid=$p['loan_paid_before']??0;$maintenance=0;$orders=0;
+ $recovered=$p['recovered']??0;$hours=$p['initial_hours'];$loggedHours=$db['workshopHours'][$id]??0;$paid=$p['loan_paid_before']??0;$maintenance=0;$orders=0;
  foreach($db['allocations'] as $a){$n=$a['shares'][$id]??0;if($n>0){$recovered+=$n;$orders++;}}
  foreach($db['events'] as $event){if($event['printer']!==$id)continue;if($event['type']==='hours')$loggedHours+=$event['amount'];elseif($event['type']==='payment')$paid+=$event['amount'];elseif($event['type']==='maintenance')$maintenance+=$event['amount'];}
  return ['invested'=>$invested,'recovered'=>$recovered,'remaining'=>$invested===null?null:max(0,$invested-$recovered),'percent'=>$invested!==null&&$invested>0?min(100,100*$recovered/$invested):null,'hours'=>$hours===null?null:$hours+$loggedHours,'loggedHours'=>$loggedHours,'paid'=>$paid,'loanRemaining'=>$p['loan_total']===null?null:max(0,$p['loan_total']-$paid),'maintenance'=>$maintenance,'orders'=>$orders];
@@ -81,7 +81,7 @@ function farmPaymentInfo(array $db,array $order):array{
 }
 function farmLedger(string $root):array{
  $path=$root.'/farm.json';if(is_link($path)||is_link($path.'.lock'))throw new RuntimeException('Unsafe farm storage');
- return readj($path,farmEmpty());
+ $db=readj($path,farmEmpty());$db['workshopHours']=[];foreach(workshopRead($root)['jobs'] as $j)if(!$j['void'])$db['workshopHours'][$j['printer']]=($db['workshopHours'][$j['printer']]??0)+$j['hours'];return $db;
 }
 function farmEvent(array $input,string $printer):array{
  $type=farmText($input,'type',30);

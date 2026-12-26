@@ -4,7 +4,7 @@ $hosted=file_get_contents(__DIR__.'/../../hosting/index.php');
 $boundary=strpos($hosted,'/* Sloy CRM:');
 if($boundary===false)throw new RuntimeException('Missing server');
 eval(substr($hosted,5,$boundary-5));
-foreach(['support','views','farm','farm-views','crm'] as $name)require __DIR__.'/../server/'.$name.'.php';
+foreach(['support','views','farm','farm-views','workshop','workshop-views','crm'] as $name)require __DIR__.'/../server/'.$name.'.php';
 if(($argv[1]??'')==='--fixture'){
  $q=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
  $_GET=$q['get'];$_POST=$q['post'];$_SERVER['REQUEST_METHOD']=$q['method'];$_SESSION=['csrf'=>str_repeat('c',64)];
@@ -115,5 +115,33 @@ try{
  farmExpect($status===200&&!str_contains($html,'Указать оплату')&&!str_contains($html,'700,00 ₽'),'Partner does not see private payment data');
 
 
+ // New workshop routes and private, atomic stock ledger.
+ $workpath=$root.'/workshop.json';$farmBefore=readj($path);
+ foreach(['stock','models','stats'] as $view){
+  [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>$view]);farmExpect($status===200,'Workshop view '.$view);
+  [$status]=farmFixture($private,$owners,$a,$b,['view'=>$view]);farmExpect($status===403,'Workshop privacy '.$view);
+ }
+ farmExpect(!file_exists($workpath),'Read-only workshop');
+ $spool=['sloy_op'=>'spool_save','revision'=>'0','material'=>'PLA','color'=>'Black','weight'=>'1000','price'=>'1000'];
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'stock','item'=>'new'],$spool);
+ farmExpect($status===303,'Create spool');$w=workshopRead($root);$sid=array_key_first($w['spools']);
+ $spool['revision']='1';$spool['color']='Red';[$status]=farmFixture($private,$owners,$a,$a,['view'=>'stock','item'=>'new'],$spool);
+ farmExpect($status===303,'Create second spool');$w=workshopRead($root);$sid2=array_keys($w['spools'])[1];
+ $job=['sloy_op'=>'job_add','revision'=>'2','order_id'=>$active,'printer_id'=>$p1,'part'=>'Fixture','hours'=>'2.5','date'=>'2026-01-03','result'=>'failed','note'=>'Failed fixture','energy'=>'5','other_cost'=>'0','spool'=>[$sid,$sid2,$sid],'grams'=>['25','10','5']];
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],array_replace($job,['grams'=>['1001','10','5']]));
+ farmExpect($status===200&&workshopRead($root)===$w,'Overdraw atomic');
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],$job);
+ $w=workshopRead($root);$jid=array_key_first($w['jobs']);farmExpect($status===303&&$w['spools'][$sid]['remaining']===97000&&$w['spools'][$sid2]['remaining']===99000,'Multiple spool deduction');
+ $t=workshopOrderTotals($w,$active);farmExpect($t['cost']===4500&&$t['failedCost']===4500&&$t['grams']===4000&&$t['hours']===250&&$t['known'],'Actual costs and failed print');
+ farmExpect(farmLedger($root)['workshopHours'][$p1]===250,'Journal hours derived');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active]);farmExpect($status===200&&str_contains($html,'Failed fixture'),'Journal renders');
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],$job);farmExpect($status===200&&workshopRead($root)===$w,'Stale job rejected');
+ $r=workshopStatistics($w,farmLedger($root),farmOrders($root),'2026-01');farmExpect($r['jobs']===1&&$r['failed']===1&&$r['cost']===4500,'Monthly production statistics');
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],['sloy_op'=>'job_void','revision'=>'3','order_id'=>$active,'item_id'=>$jid]);
+ $w=workshopRead($root);farmExpect($status===303&&$w['jobs'][$jid]['void']&&$w['spools'][$sid]['remaining']===100000&&$w['spools'][$sid2]['remaining']===100000,'Void restores spool');
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'models','item'=>'new'],['sloy_op'=>'model_save','revision'=>'4','name'=>'Fixture model','source_order'=>$active,'price'=>'5500']);
+ $w=workshopRead($root);$mid=array_key_first($w['models']);farmExpect($status===303&&$w['models'][$mid]['price']===550000,'Model saves');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'','new'=>'1','modelid'=>$mid]);farmExpect($status===200&&str_contains($html,'Fixture model')&&str_contains($html,'name="model_source"'),'Repeat order prefilled');
+ farmExpect(readj($path)===$farmBefore&&readj($activePath)===$activeOrder,'Workshop did not change previous ledgers');
 }finally{farmClean($private);}
 echo "Sloy farm tests passed.\n";
