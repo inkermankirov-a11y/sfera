@@ -574,12 +574,26 @@ function workshopUrl(string $view,string $id=''):string{return '/finance/?sloy=1
 function workshopNumber(array $in,string $key,bool $optional=false):?int{return farmDecimal($in[$key]??'',2,$optional);}
 function workshopSpoolName(array $s):string{return implode(' · ',array_filter([$s['material'],$s['color'],$s['brand']],fn($v)=>$v!==''));}
 function workshopSpool(array $in,?array $old):array{
- $v=[];foreach(['brand'=>200,'material'=>100,'color'=>200,'location'=>200,'slot'=>100] as $k=>$max)$v[$k]=farmText($in,$k,$max);
+ $v=[];foreach(['brand'=>200,'material'=>100,'color'=>200,'location'=>200,'slot'=>100,'warehouse'=>20,'supplier'=>300,'document'=>200,'note'=>1000] as $k=>$max)$v[$k]=farmText($in,$k,$max);
  if($v['material']===''||$v['color']==='')throw new InvalidArgumentException('Укажите материал и цвет.');
- $v['date']=farmDate($in,'date');$v['weight']=workshopNumber($in,'weight');$v['price']=workshopNumber($in,'price',true);$v['remaining']=workshopNumber($in,'remaining',true)??($old['remaining']??$v['weight']);
+ if(!in_array($v['warehouse'],['','home','work'],true))throw new InvalidArgumentException('Выберите склад.');
+ $v['date']=farmDate($in,'date');$v['weight']=workshopNumber($in,'weight',true);$v['price']=workshopNumber($in,'price',true);$v['purchase']=workshopNumber($in,'purchase',true);
+ $v['remaining']=!empty($in['unknown_remaining'])?null:(workshopNumber($in,'remaining',true)??($old?($old['remaining']??null):$v['weight']));
  $v['minimum']=workshopNumber($in,'minimum',true)??10000;
- if($v['weight']<=0||$v['remaining']>$v['weight'])throw new InvalidArgumentException('Остаток не может превышать вес полной катушки.');
+ if(($v['weight']!==null&&$v['weight']<=0)||($v['remaining']!==null&&$v['weight']!==null&&$v['remaining']>$v['weight']))throw new InvalidArgumentException('Остаток не может превышать вес полной катушки.');
+ if($v['purchase']===null&&$v['price']!==null&&$v['weight']!==null)$v['purchase']=(int)round($v['price']*$v['weight']/100000);
+ if($v['price']===null&&$v['purchase']!==null&&$v['weight']!==null)$v['price']=(int)round($v['purchase']*100000/$v['weight']);
+ $v['batch']=$old['batch']??'';
  return $v;
+}
+function workshopWarehouse(array $s):string{return ['home'=>'Дом','work'=>'Работа'][$s['warehouse']??'']??'Не указан';}
+function workshopImport(array $db,array $in):array{
+ $batch=farmText($in,'batch',200);if($batch==='')throw new InvalidArgumentException('Укажите уникальное название партии.');
+ foreach($db['spools'] as $s)if(($s['batch']??'')===$batch)throw new InvalidArgumentException('Эта партия уже добавлена.');
+ try{$rows=json_decode(farmText($in,'import',100000),true,32,JSON_THROW_ON_ERROR);}catch(JsonException $e){throw new InvalidArgumentException('Проверьте формат JSON.');}
+ if(!is_array($rows)||!sloyIsList($rows)||!count($rows)||count($rows)>100)throw new InvalidArgumentException('Ожидается список из 1–100 позиций.');
+ $new=[];foreach($rows as $row){if(!is_array($row))throw new InvalidArgumentException('Некорректная позиция.');$qty=$row['quantity']??1;if(!is_int($qty)||$qty<1||$qty>100||count($db['spools'])+count($new)+$qty>1000)throw new InvalidArgumentException('Некорректное количество катушек.');$v=workshopSpool($row,null);$v['batch']=$batch;for($i=0;$i<$qty;$i++)$new[bin2hex(random_bytes(16))]=$v;}
+ $db['spools']+=$new;return $db;
 }
 function workshopJob(array &$db,array $in,array $farm,array $orders):array{
  $order=farmText($in,'order_id',32);$printer=farmText($in,'printer_id',32);
@@ -593,7 +607,7 @@ function workshopJob(array &$db,array $in,array $farm,array $orders):array{
  if(!is_array($raw)||!is_array($grams)||!sloyIsList($raw)||!sloyIsList($grams)||count($raw)!==count($grams)||count($raw)>40)throw new InvalidArgumentException('Проверьте строки расхода.');
  $totals=[];foreach($raw as $i=>$sid){if(!is_string($sid)||!is_string($grams[$i]))throw new InvalidArgumentException('Проверьте расход.');if($sid===''&&$grams[$i]==='')continue;if(!isset($db['spools'][$sid]))throw new InvalidArgumentException('Выберите катушку.');$n=farmDecimal($grams[$i]);if($n<=0)throw new InvalidArgumentException('Укажите расход больше нуля.');$totals[$sid]=($totals[$sid]??0)+$n;}
  // No partial stock write: validate all rows before deducting.
- $usage=[];foreach($totals as $sid=>$n){$s=$db['spools'][$sid];if($n>$s['remaining'])throw new InvalidArgumentException('Недостаточно материала: '.workshopSpoolName($s));$cost=$s['price']===null?null:(int)round($s['price']*($n/100000));$usage[$sid]=['grams'=>$n,'cost'=>$cost,'name'=>workshopSpoolName($s)];}
+ $usage=[];foreach($totals as $sid=>$n){$s=$db['spools'][$sid];if($s['remaining']===null)throw new InvalidArgumentException('Сначала уточните остаток: '.workshopSpoolName($s));if($n>$s['remaining'])throw new InvalidArgumentException('Недостаточно материала: '.workshopSpoolName($s));$cost=$s['price']===null?null:(int)round($s['price']*($n/100000));$usage[$sid]=['grams'=>$n,'cost'=>$cost,'name'=>workshopSpoolName($s)];}
  foreach($totals as $sid=>$n)$db['spools'][$sid]['remaining']-=$n;
  return ['order'=>$order,'printer'=>$printer,'part'=>$part,'hours'=>$hours,'date'=>$date,'result'=>$result,'note'=>$note,'energy'=>$energy,'other'=>$other,'usage'=>$usage,'void'=>false];
 }
@@ -617,14 +631,16 @@ function workshopChange(array $db,array $in,array $farm,array $orders):array{
   if($id!==''&&!isset($db['spools'][$id]))throw new InvalidArgumentException('Катушка не найдена.');
   if($id===''){if(count($db['spools'])>=1000)throw new InvalidArgumentException('Лимит катушек.');$id=bin2hex(random_bytes(16));}
   $old=$db['spools'][$id]??null;$v=workshopSpool($in,$old);
-  if($old&&$old['remaining']!==$v['remaining'])$db['adjustments'][]=['spool'=>$id,'delta'=>$v['remaining']-$old['remaining'],'date'=>gmdate('c')];
+  if($old&&$old['remaining']!==$v['remaining'])$db['adjustments'][]=['spool'=>$id,'delta'=>($v['remaining']===null||$old['remaining']===null?null:$v['remaining']-$old['remaining']),'date'=>gmdate('c')];
   $db['spools'][$id]=$v;
+ }elseif($op==='spool_import'){
+  $db=workshopImport($db,$in);
  }elseif($op==='job_add'){
   if(count($db['jobs'])>=20000)throw new InvalidArgumentException('Лимит записей печати.');
   $j=workshopJob($db,$in,$farm,$orders);$db['jobs'][bin2hex(random_bytes(16))]=$j;
  }elseif($op==='job_void'){
   if(!isset($db['jobs'][$id])||$db['jobs'][$id]['void']||$db['jobs'][$id]['order']!==farmText($in,'order_id',32))throw new InvalidArgumentException('Запись не найдена или уже отменена.');
-  foreach($db['jobs'][$id]['usage'] as $sid=>$u)if($db['spools'][$sid]['remaining']+$u['grams']>$db['spools'][$sid]['weight'])throw new InvalidArgumentException('Возврат превышает ёмкость катушки. Сверьте её остаток перед отменой записи.');
+  foreach($db['jobs'][$id]['usage'] as $sid=>$u)if($db['spools'][$sid]['remaining']===null||($db['spools'][$sid]['weight']!==null&&$db['spools'][$sid]['remaining']+$u['grams']>$db['spools'][$sid]['weight']))throw new InvalidArgumentException('Возврат превышает ёмкость катушки. Сверьте её остаток перед отменой записи.');
   foreach($db['jobs'][$id]['usage'] as $sid=>$u)$db['spools'][$sid]['remaining']+=$u['grams'];
   $db['jobs'][$id]['void']=true;$db['jobs'][$id]['voided']=gmdate('c');
  }elseif($op==='model_save'){
@@ -684,13 +700,19 @@ function workshopForm(array $db,string $op,string $view,string $id='',string $it
 function workshopStockView(array $db,string $id):string{
  if($id!==''){
   if($id!=='new'&&!isset($db['spools'][$id]))fail(404,'Spool not found');$x=$db['spools'][$id]??[];
-  foreach(['weight','price','remaining','minimum'] as $k)$x[$k]=farmNumber($x[$k]??null);
-  return '<a href="'.e(workshopUrl('stock')).'">← Склад</a><h1>'.($id==='new'?'Новая катушка':'Редактировать катушку').'</h1><section class="panel">'.workshopForm($db,'spool_save','stock',$id,$id==='new'?'':$id).'<div class="grid">'.sloyField($x,'material','Материал').sloyField($x,'color','Цвет').sloyField($x,'brand','Производитель').sloyField($x,'location','Место хранения').sloyField($x,'slot','Слот AMS').sloyField($x,'date','Дата покупки','date').farmNumberField($x,'weight','Полный вес пластика, г').farmNumberField($x,'remaining','Фактический остаток, г').farmNumberField($x,'price','Цена за кг, ₽').farmNumberField($x,'minimum','Порог остатка, г').'</div><p class="fieldnote">Если остаток новой катушки не указан, он равен полному весу. Изменение остатка существующей катушки фиксируется как корректировка.</p><button>Сохранить</button></form></section>';
+  $x['unknown_remaining']=$id!=='new'&&$x['remaining']===null;
+  foreach(['weight','price','purchase','remaining','minimum'] as $k)$x[$k]=farmNumber($x[$k]??null);
+  return '<a href="'.e(workshopUrl('stock')).'">← Склад</a><h1>'.($id==='new'?'Новая катушка':'Редактировать катушку').'</h1><section class="panel">'.workshopForm($db,'spool_save','stock',$id,$id==='new'?'':$id).'<div class="grid">'.sloyField($x,'material','Материал').sloyField($x,'color','Цвет').sloyField($x,'brand','Производитель').sloySelect($x,'warehouse','Склад',[''=>'Не указан','home'=>'Дом','work'=>'Работа']).sloyField($x,'location','Место хранения').sloyField($x,'slot','Слот AMS').sloyField($x,'date','Дата покупки','date').sloyField($x,'supplier','Поставщик').sloyField($x,'document','Накладная').farmNumberField($x,'weight','Полный вес пластика, г').farmNumberField($x,'remaining','Фактический остаток, г').sloyCheck($x,'unknown_remaining','Остаток пока неизвестен').farmNumberField($x,'purchase','Стоимость катушки, ₽').farmNumberField($x,'price','Цена за кг, ₽').farmNumberField($x,'minimum','Порог остатка, г').sloyField($x,'note','Комментарий').'</div><p class="fieldnote">Для новой полной катушки можно оставить остаток пустым; для неизвестного остатка отметьте поле выше. Перед списанием уточните вес.</p><button>Сохранить</button></form></section>';
  }
- $s=workshopHeading('Склад',workshopUrl('stock','new'),'+ Катушка');$grams=0;$low=0;foreach($db['spools'] as $v){$grams+=$v['remaining'];if($v['remaining']<=$v['minimum'])$low++;}
- $s.='<section class="panel summary"><div class="grid three">'.farmMetric('Катушек',(string)count($db['spools'])).farmMetric('Остаток',farmNumber($grams).' г').farmMetric('Заканчиваются',(string)$low).'</div></section><div class="workshop-grid">';
- foreach($db['spools'] as $key=>$v){$s.='<section class="panel"><div class="workshop-head"><h2><a href="'.e(workshopUrl('stock',$key)).'">'.e(workshopSpoolName($v)).'</a></h2>'.($v['remaining']<=$v['minimum']?'<span class="tag">Мало</span>':'').'</div><p class="muted">'.e(trim($v['location'].' '.$v['slot'])).'</p><strong>'.e(farmNumber($v['remaining'])).' г / '.e(farmNumber($v['weight'])).' г</strong><progress max="'.e((string)$v['weight']).'" value="'.e((string)$v['remaining']).'"></progress><p>'.e(farmMoney($v['price'])).' / кг</p><a class="button secondary" href="'.e(workshopUrl('stock',$key)).'">Изменить</a></section>';}
- return $s.'</div>'.(!$db['spools']?'<section class="panel muted">Добавьте свои катушки. Расход из журнала печати будет списываться автоматически.</section>':'');
+ $filter=$_GET['warehouse']??'';if(!is_string($filter)||!in_array($filter,['','home','work','unknown'],true))$filter='';
+ $rows=array_filter($db['spools'],fn($v)=>$filter===''||($filter==='unknown'?($v['warehouse']??'')==='':($v['warehouse']??'')===$filter));
+ $s=workshopHeading('Склад',workshopUrl('stock','new'),'+ Катушка').'<div class="workshop-actions">';foreach([''=>'Все','home'=>'Дом','work'=>'Работа','unknown'=>'Не указан'] as $k=>$label)$s.='<a class="button '.($filter===$k?'':'secondary').'" href="'.e(workshopUrl('stock').($k!==''?'&warehouse='.$k:'')).'">'.e($label).'</a>';$s.='</div>';
+ $grams=0;$low=0;$unknown=0;$purchase=0;$value=0;$valueUnknown=0;$full=0;
+ foreach($rows as $v){if($v['remaining']===null)$unknown++;else{$grams+=$v['remaining'];if($v['remaining']<=$v['minimum'])$low++;if($v['weight']!==null&&$v['remaining']===$v['weight'])$full++;}$purchase+=$v['purchase']??(($v['price']!==null&&$v['weight']!==null)?(int)round($v['price']*$v['weight']/100000):0);if($v['price']!==null&&$v['remaining']!==null)$value+=(int)round($v['price']*$v['remaining']/100000);else $valueUnknown++;}
+ $s.='<section class="panel summary"><div class="grid three">'.farmMetric('Катушек',(string)count($rows)).farmMetric('Известный остаток',farmNumber($grams).' г').farmMetric('Полные по весу',(string)$full).farmMetric('Заканчиваются',(string)$low).farmMetric('Вес не уточнён',(string)$unknown).farmMetric('Известная стоимость закупок',farmMoney($purchase)).farmMetric('Стоимость известного остатка',farmMoney($value)).farmMetric('Стоимость остатка не уточнена',(string)$valueUnknown).'</div></section><section class="panel">';
+ foreach($rows as $key=>$v){$rest=$v['remaining']===null?'Вес не уточнён':farmNumber($v['remaining']).' г';$s.='<div class="order"><div><a href="'.e(workshopUrl('stock',$key)).'"><strong>'.e(workshopSpoolName($v)).'</strong></a><br><small>'.e(workshopWarehouse($v).' · '.trim($v['location'].' '.$v['slot'])).'</small>'.(!empty($v['note'])?'<br><small>'.e($v['note']).'</small>':'').'</div><div class="order-list-meta"><strong>'.e($rest).'</strong><small>'.e($v['price']===null?'Цена за кг не указана':farmMoney($v['price']).' / кг').'</small>'.(isset($v['purchase'])?'<small>Куплено: '.e(farmMoney($v['purchase'])).'</small>':'').'</div></div>';}
+ if(!$rows)$s.='<p class="muted">На выбранном складе пока нет катушек.</p>';
+ return $s.'</section><details class="panel"><summary>Импорт партии</summary>'.workshopForm($db,'spool_import','stock').sloyField([],'batch','Уникальное название партии').'<label>Список катушек (JSON)<textarea name="import" maxlength="100000" required></textarea></label><p class="fieldnote">Импорт добавляет отдельные катушки, не заменяя имеющиеся. Повторный импорт той же партии блокируется.</p><button>Импортировать</button></form></details>';
 }
 function workshopModelsView(array $db,array $orders,string $id):string{
  if($id===''){
@@ -706,7 +728,7 @@ function workshopModelsView(array $db,array $orders,string $id):string{
  return $s.'<form method="post" enctype="multipart/form-data" action="'.e(workshopUrl('models',$id)).'">'.sloyHidden('model_upload',(string)$db['revision']).'<input type="hidden" name="item_id" value="'.e($id).'"><div class="grid">'.sloyField([],'version','Версия / название редакции').'<label>Файл (до 50 МБ)<input type="file" name="model_attachment" required></label></div><button>Загрузить</button></form></section>';
 }
 function workshopUsageRow(array $db):string{
- $s='<div class="workshop-usage-row" data-workshop-row><label>Катушка<select name="spool[]"><option value="">Выберите</option>';foreach($db['spools'] as $id=>$v)$s.='<option value="'.e($id).'">'.e(workshopSpoolName($v).' · '.farmNumber($v['remaining']).' г').'</option>';
+ $s='<div class="workshop-usage-row" data-workshop-row><label>Катушка<select name="spool[]"><option value="">Выберите</option>';foreach($db['spools'] as $id=>$v)$s.='<option value="'.e($id).'">'.e(workshopSpoolName($v).' · '.workshopWarehouse($v).' · '.($v['remaining']===null?'вес не уточнён':farmNumber($v['remaining']).' г')).'</option>';
  return $s.'</select></label>'.farmNumberField([],'grams[]','Фактический расход, г').'<button type="button" class="secondary" data-workshop-remove>Удалить</button></div>';
 }
 function workshopJournalView(array $db,array $farm,array $order,bool $full=false):string{

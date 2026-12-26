@@ -143,5 +143,15 @@ try{
  $w=workshopRead($root);$mid=array_key_first($w['models']);farmExpect($status===303&&$w['models'][$mid]['price']===550000,'Model saves');
  [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'','new'=>'1','modelid'=>$mid]);farmExpect($status===200&&str_contains($html,'Fixture model')&&str_contains($html,'name="model_source"'),'Repeat order prefilled');
  farmExpect(readj($path)===$farmBefore&&readj($activePath)===$activeOrder,'Workshop did not change previous ledgers');
+ // Multi-location stock, private bulk imports, unknown amounts and duplicate protection.
+ $import=['sloy_op'=>'spool_import','revision'=>'5','batch'=>'Fixture delivery','import'=>json_encode([['material'=>'PLA','color'=>'Blue','warehouse'=>'home','weight'=>'1000','purchase'=>'600','quantity'=>2],['material'=>'PETG','color'=>'Green','warehouse'=>'work','unknown_remaining'=>true,'purchase'=>'500']])];
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'stock'],$import);
+ $w=workshopRead($root);farmExpect($status===303&&count($w['spools'])===5,'Batch creates separate spools');
+ $new=array_values(array_filter($w['spools'],fn($v)=>($v['batch']??'')==='Fixture delivery'));
+ farmExpect($new[0]['remaining']===100000&&$new[0]['price']===60000&&$new[2]['remaining']===null&&$new[2]['weight']===null&&$new[2]['purchase']===50000,'Known and unknown inventory distinguished');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'stock','warehouse'=>'work']);farmExpect($status===200&&str_contains($html,'Green')&&!str_contains($html,'Blue')&&str_contains($html,'Вес не уточнён'),'Warehouse filter and unknown label');
+ $import['revision']='6';[$status]=farmFixture($private,$owners,$a,$a,['view'=>'stock'],$import);farmExpect($status===200&&workshopRead($root)===$w,'Duplicate import blocked');
+ $unknownId=array_keys($w['spools'])[4];$job['revision']='6';$job['spool']=[$unknownId];$job['grams']=['10'];
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'printlog','item'=>$active],$job);farmExpect($status===200&&workshopRead($root)===$w,'Unknown balance cannot be deducted');
 }finally{farmClean($private);}
 echo "Sloy farm tests passed.\n";

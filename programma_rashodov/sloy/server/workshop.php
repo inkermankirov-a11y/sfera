@@ -8,12 +8,26 @@ function workshopUrl(string $view,string $id=''):string{return '/finance/?sloy=1
 function workshopNumber(array $in,string $key,bool $optional=false):?int{return farmDecimal($in[$key]??'',2,$optional);}
 function workshopSpoolName(array $s):string{return implode(' · ',array_filter([$s['material'],$s['color'],$s['brand']],fn($v)=>$v!==''));}
 function workshopSpool(array $in,?array $old):array{
- $v=[];foreach(['brand'=>200,'material'=>100,'color'=>200,'location'=>200,'slot'=>100] as $k=>$max)$v[$k]=farmText($in,$k,$max);
+ $v=[];foreach(['brand'=>200,'material'=>100,'color'=>200,'location'=>200,'slot'=>100,'warehouse'=>20,'supplier'=>300,'document'=>200,'note'=>1000] as $k=>$max)$v[$k]=farmText($in,$k,$max);
  if($v['material']===''||$v['color']==='')throw new InvalidArgumentException('Укажите материал и цвет.');
- $v['date']=farmDate($in,'date');$v['weight']=workshopNumber($in,'weight');$v['price']=workshopNumber($in,'price',true);$v['remaining']=workshopNumber($in,'remaining',true)??($old['remaining']??$v['weight']);
+ if(!in_array($v['warehouse'],['','home','work'],true))throw new InvalidArgumentException('Выберите склад.');
+ $v['date']=farmDate($in,'date');$v['weight']=workshopNumber($in,'weight',true);$v['price']=workshopNumber($in,'price',true);$v['purchase']=workshopNumber($in,'purchase',true);
+ $v['remaining']=!empty($in['unknown_remaining'])?null:(workshopNumber($in,'remaining',true)??($old?($old['remaining']??null):$v['weight']));
  $v['minimum']=workshopNumber($in,'minimum',true)??10000;
- if($v['weight']<=0||$v['remaining']>$v['weight'])throw new InvalidArgumentException('Остаток не может превышать вес полной катушки.');
+ if(($v['weight']!==null&&$v['weight']<=0)||($v['remaining']!==null&&$v['weight']!==null&&$v['remaining']>$v['weight']))throw new InvalidArgumentException('Остаток не может превышать вес полной катушки.');
+ if($v['purchase']===null&&$v['price']!==null&&$v['weight']!==null)$v['purchase']=(int)round($v['price']*$v['weight']/100000);
+ if($v['price']===null&&$v['purchase']!==null&&$v['weight']!==null)$v['price']=(int)round($v['purchase']*100000/$v['weight']);
+ $v['batch']=$old['batch']??'';
  return $v;
+}
+function workshopWarehouse(array $s):string{return ['home'=>'Дом','work'=>'Работа'][$s['warehouse']??'']??'Не указан';}
+function workshopImport(array $db,array $in):array{
+ $batch=farmText($in,'batch',200);if($batch==='')throw new InvalidArgumentException('Укажите уникальное название партии.');
+ foreach($db['spools'] as $s)if(($s['batch']??'')===$batch)throw new InvalidArgumentException('Эта партия уже добавлена.');
+ try{$rows=json_decode(farmText($in,'import',100000),true,32,JSON_THROW_ON_ERROR);}catch(JsonException $e){throw new InvalidArgumentException('Проверьте формат JSON.');}
+ if(!is_array($rows)||!sloyIsList($rows)||!count($rows)||count($rows)>100)throw new InvalidArgumentException('Ожидается список из 1–100 позиций.');
+ $new=[];foreach($rows as $row){if(!is_array($row))throw new InvalidArgumentException('Некорректная позиция.');$qty=$row['quantity']??1;if(!is_int($qty)||$qty<1||$qty>100||count($db['spools'])+count($new)+$qty>1000)throw new InvalidArgumentException('Некорректное количество катушек.');$v=workshopSpool($row,null);$v['batch']=$batch;for($i=0;$i<$qty;$i++)$new[bin2hex(random_bytes(16))]=$v;}
+ $db['spools']+=$new;return $db;
 }
 function workshopJob(array &$db,array $in,array $farm,array $orders):array{
  $order=farmText($in,'order_id',32);$printer=farmText($in,'printer_id',32);
@@ -27,7 +41,7 @@ function workshopJob(array &$db,array $in,array $farm,array $orders):array{
  if(!is_array($raw)||!is_array($grams)||!sloyIsList($raw)||!sloyIsList($grams)||count($raw)!==count($grams)||count($raw)>40)throw new InvalidArgumentException('Проверьте строки расхода.');
  $totals=[];foreach($raw as $i=>$sid){if(!is_string($sid)||!is_string($grams[$i]))throw new InvalidArgumentException('Проверьте расход.');if($sid===''&&$grams[$i]==='')continue;if(!isset($db['spools'][$sid]))throw new InvalidArgumentException('Выберите катушку.');$n=farmDecimal($grams[$i]);if($n<=0)throw new InvalidArgumentException('Укажите расход больше нуля.');$totals[$sid]=($totals[$sid]??0)+$n;}
  // No partial stock write: validate all rows before deducting.
- $usage=[];foreach($totals as $sid=>$n){$s=$db['spools'][$sid];if($n>$s['remaining'])throw new InvalidArgumentException('Недостаточно материала: '.workshopSpoolName($s));$cost=$s['price']===null?null:(int)round($s['price']*($n/100000));$usage[$sid]=['grams'=>$n,'cost'=>$cost,'name'=>workshopSpoolName($s)];}
+ $usage=[];foreach($totals as $sid=>$n){$s=$db['spools'][$sid];if($s['remaining']===null)throw new InvalidArgumentException('Сначала уточните остаток: '.workshopSpoolName($s));if($n>$s['remaining'])throw new InvalidArgumentException('Недостаточно материала: '.workshopSpoolName($s));$cost=$s['price']===null?null:(int)round($s['price']*($n/100000));$usage[$sid]=['grams'=>$n,'cost'=>$cost,'name'=>workshopSpoolName($s)];}
  foreach($totals as $sid=>$n)$db['spools'][$sid]['remaining']-=$n;
  return ['order'=>$order,'printer'=>$printer,'part'=>$part,'hours'=>$hours,'date'=>$date,'result'=>$result,'note'=>$note,'energy'=>$energy,'other'=>$other,'usage'=>$usage,'void'=>false];
 }
@@ -51,14 +65,16 @@ function workshopChange(array $db,array $in,array $farm,array $orders):array{
   if($id!==''&&!isset($db['spools'][$id]))throw new InvalidArgumentException('Катушка не найдена.');
   if($id===''){if(count($db['spools'])>=1000)throw new InvalidArgumentException('Лимит катушек.');$id=bin2hex(random_bytes(16));}
   $old=$db['spools'][$id]??null;$v=workshopSpool($in,$old);
-  if($old&&$old['remaining']!==$v['remaining'])$db['adjustments'][]=['spool'=>$id,'delta'=>$v['remaining']-$old['remaining'],'date'=>gmdate('c')];
+  if($old&&$old['remaining']!==$v['remaining'])$db['adjustments'][]=['spool'=>$id,'delta'=>($v['remaining']===null||$old['remaining']===null?null:$v['remaining']-$old['remaining']),'date'=>gmdate('c')];
   $db['spools'][$id]=$v;
+ }elseif($op==='spool_import'){
+  $db=workshopImport($db,$in);
  }elseif($op==='job_add'){
   if(count($db['jobs'])>=20000)throw new InvalidArgumentException('Лимит записей печати.');
   $j=workshopJob($db,$in,$farm,$orders);$db['jobs'][bin2hex(random_bytes(16))]=$j;
  }elseif($op==='job_void'){
   if(!isset($db['jobs'][$id])||$db['jobs'][$id]['void']||$db['jobs'][$id]['order']!==farmText($in,'order_id',32))throw new InvalidArgumentException('Запись не найдена или уже отменена.');
-  foreach($db['jobs'][$id]['usage'] as $sid=>$u)if($db['spools'][$sid]['remaining']+$u['grams']>$db['spools'][$sid]['weight'])throw new InvalidArgumentException('Возврат превышает ёмкость катушки. Сверьте её остаток перед отменой записи.');
+  foreach($db['jobs'][$id]['usage'] as $sid=>$u)if($db['spools'][$sid]['remaining']===null||($db['spools'][$sid]['weight']!==null&&$db['spools'][$sid]['remaining']+$u['grams']>$db['spools'][$sid]['weight']))throw new InvalidArgumentException('Возврат превышает ёмкость катушки. Сверьте её остаток перед отменой записи.');
   foreach($db['jobs'][$id]['usage'] as $sid=>$u)$db['spools'][$sid]['remaining']+=$u['grams'];
   $db['jobs'][$id]['void']=true;$db['jobs'][$id]['voided']=gmdate('c');
  }elseif($op==='model_save'){
