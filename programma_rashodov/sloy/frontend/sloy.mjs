@@ -63,3 +63,32 @@ if(farmPreview){
  };
  farmForm.elements.mode.addEventListener('change',()=>{for(const el of farmForm.querySelectorAll('[data-farm-share]'))el.value='';updateFarm()});farmForm.addEventListener('input',updateFarm);farmForm.addEventListener('change',updateFarm);updateFarm();
 }
+
+// Upload each dropped/selected file separately; keep unsaved order edits intact.
+const uploadForm=document.querySelector('[data-order-upload]');
+if(uploadForm&&form){
+ const zone=uploadForm.querySelector('[data-file-drop]'),fileInput=uploadForm.elements.attachment,status=uploadForm.querySelector('[data-upload-status]'),fileList=document.querySelector('[data-file-list]'),save=form.querySelector('button:not([type=button])');let busy=false;
+ fileInput.multiple=true;uploadForm.querySelector('[data-upload-fallback]').hidden=true;
+ async function sendFiles(files){
+  if(busy||!files.length)return;
+  busy=true;zone.classList.add('uploading');fileInput.disabled=true;if(save)save.disabled=true;
+  let sent=0;
+  try{
+   for(const file of files){
+    status.textContent='Загрузка '+(sent+1)+' из '+files.length+': '+file.name;
+    const data=new FormData();data.append('sloy_csrf',uploadForm.elements.sloy_csrf.value);data.append('sloy_op','upload');data.append('upload_ajax','1');data.append('upload_revision',form.elements.revision.value);data.append('attachment',file);
+    const response=await fetch(uploadForm.action,{method:'POST',body:data,credentials:'same-origin'});let result;
+    try{result=await response.json()}catch{throw new Error('Сервер не подтвердил загрузку. Проверьте список файлов после обновления.')}
+    if(!response.ok||!result.ok)throw new Error(result.error||'Не удалось загрузить файл.');
+    form.elements.revision.value=String(result.revision);fileList.innerHTML=result.html;sent++;
+   }
+   status.textContent='Загружено: '+sent+' из '+files.length+'.';
+  }catch(err){status.textContent='Загружено '+sent+' из '+files.length+'. '+err.message;}
+  finally{busy=false;zone.classList.remove('uploading');fileInput.disabled=false;fileInput.value='';if(save)save.disabled=false;}
+ }
+ zone.addEventListener('dragover',event=>{event.preventDefault();if(!busy)zone.classList.add('drag-active')});
+ zone.addEventListener('dragleave',()=>zone.classList.remove('drag-active'));
+ zone.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('drag-active');sendFiles([...event.dataTransfer.files])});
+ fileInput.addEventListener('change',()=>sendFiles([...fileInput.files]));
+ uploadForm.addEventListener('submit',event=>{event.preventDefault();sendFiles([...fileInput.files])});
+}

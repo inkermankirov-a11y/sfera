@@ -63,9 +63,9 @@ try {
     if (is_dir($private.'/user-'.$uid)) rmdir($private.'/user-'.$uid);
     rmdir($private);
 }
-function crmRequest(string $private,array $users,string $owner,string $uid,string $order,?array $post=null):array {
+function crmRequest(string $private,array $users,string $owner,string $uid,string $order,?array $post=null,string $view=''):array {
     $request=['private'=>$private,'users'=>$users,'uid'=>$uid,'admin'=>$uid===$owner,
-        'get'=>['owner'=>$owner,'order'=>$order],'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
+        'get'=>['owner'=>$owner,'order'=>$order,'view'=>$view],'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
     if($post!==null)$request['post']['sloy_csrf']=str_repeat('c',64);
     $process=proc_open([PHP_BINARY,__FILE__,'--crm-fixture'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if(!is_resource($process))throw new RuntimeException('Cannot start CRM fixture');
@@ -111,7 +111,7 @@ try {
     writej($path,$x);
     [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
     expectSloy($status===200&&!str_contains($html,'LEGACY_SECRET'),'Legacy history must be hidden from partner');
-    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,null,'archive');
     expectSloy($status===200&&str_contains($html,'LEGACY_SECRET'),'Owner retains legacy history');
     [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order,[
         'sloy_op'=>'progress','progress'=>'printing','comment'=>'A_PRIVATE','partner_scope'=>''
@@ -159,7 +159,7 @@ try {
     expectSloy($status===200&&count(readj($path)['comments'])===5,'Stale returning partner form rejected');
     [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
     expectSloy($status===200&&!str_contains($html,'A_PRIVATE')&&!str_contains($html,'B_PRIVATE')&&!str_contains($html,'OWNER_ONLY'),'Returning partner sees no previous assignment');
-    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,null,'archive');
     foreach(['LEGACY_SECRET','A_PRIVATE','OWNER_TO_A','B_PRIVATE','OWNER_ONLY'] as $message)
         expectSloy($status===200&&str_contains($html,$message),'Owner retains '.$message);
     $old=readj($path);
@@ -193,6 +193,14 @@ try {
     unset($sharePost['ownerShare'],$sharePost['shareMode']);
     [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$sharePost);
     expectSloy($status===303&&readj($path)['ownerShare']==='50','Old form retains saved share');
+    $before=readj($path);$compact=$sharePost;$compact['revision']=(string)$before['revision'];$compact['order_compact']='1';$compact['quote']='5600';unset($compact['partnerLogin'],$compact['partnerFee']);
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$compact);
+    $after=readj($path);expectSloy($status===303&&$after['quote']==='5600'&&$after['partnerUid']===$before['partnerUid']&&$after['partnerFee']===$before['partnerFee']&&$after['comments']===$before['comments'],'Compact save does not erase hidden legacy data');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'data-file-drop')&&!str_contains($html,'<summary>Расчёт цены и срока')&&!str_contains($html,'<summary>Партнёр')&&!str_contains($html,'Взаимодействие с партнёром'),'Compact order keeps attachments only below materials');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,['sloy_op'=>'upload','upload_ajax'=>'1','upload_revision'=>(string)$after['revision']]);
+    expectSloy($status===400&&isset(json_decode($html,true)['error']),'Upload returns JSON validation error');
+
     expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
 } finally { removeFixtureTree($private); }
 
