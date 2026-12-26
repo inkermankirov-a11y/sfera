@@ -85,3 +85,19 @@
 .order-payment-summary .button{justify-self:end}
 .farm-payment-title{margin:18px 0 10px}
 @media(max-width:650px){.order-payment-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.order-payment-summary .button{justify-self:stretch}.order-list-meta{max-width:48%}.order-list-meta .tag{font-size:11px}}
+
+/* Compact collection notes, independent assembly parts and client contacts. */
+.order-pickup{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.order-pickup-note{display:block;color:#315f9b;overflow-wrap:anywhere}
+.order-client-link{display:inline-block;margin:-7px 0 6px;font-size:13px}
+.order-part{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.order-part summary{margin:0}.order-part[open] summary{margin-bottom:10px}
+.order-part button,[data-add-part]{margin-top:10px}
+.file-total{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0 9px}
+.file-total strong{font-size:13px;font-variant-numeric:tabular-nums}
+.client-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.client-card{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.client-card h2{margin:0;overflow-wrap:anywhere}.client-card h2 a{color:inherit}
+.client-card form{width:100%}.client-card form button{margin-top:12px}
+.client-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.client-card>.button{margin-top:auto}

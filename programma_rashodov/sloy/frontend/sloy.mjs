@@ -94,6 +94,17 @@ if(uploadForm&&form){
  uploadForm.addEventListener('submit',event=>{event.preventDefault();sendFiles([...fileInput.files])});
 }
 
+// Assembly rows are independent of material price calculations.
+const partsList=document.querySelector('[data-part-list]');
+if(partsList){
+ const template=document.querySelector('[data-part-template]'),add=document.querySelector('[data-add-part]'),count=document.querySelector('[data-parts-count]');
+ const refresh=()=>{count.textContent=String(partsList.children.length);add.disabled=partsList.children.length>=60};
+ add.addEventListener('click',()=>{if(partsList.children.length>=60)return;partsList.append(template.content.cloneNode(true));const row=partsList.lastElementChild;row.open=true;row.querySelector('[name="part_name[]"]').focus();refresh()});
+ partsList.addEventListener('input',event=>{if(event.target.name==='part_name[]')event.target.closest('[data-part-row]').querySelector('[data-part-title]').textContent=event.target.value.trim()||'Новая деталь'});
+ partsList.addEventListener('click',event=>{const btn=event.target.closest('[data-remove-part]');if(btn){btn.closest('[data-part-row]').remove();refresh()}});
+ refresh();
+}
+
 // Farm view preference changes only presentation; no server or printer data writes.
 const farmGallery=document.querySelector('[data-farm-gallery]');
 if(farmGallery){

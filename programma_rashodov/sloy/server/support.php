@@ -72,3 +72,69 @@ function sloyApplyOrderShare(array &$x,array $post):void{
 
 // The hosting runtime may be PHP 8.0, before the built-in array_is_list.
 function sloyIsList(array $v):bool{$i=0;foreach($v as $k=>$unused)if($k!==$i++)return false;return true;}
+
+// Collection date is separate from manufacturing deadline. Parts are per assembly.
+function sloyOrderExtras(array &$x,array $post):void{
+ foreach(['pickup_date'=>10,'pickup_note'=>1000,'model_changes'=>10000] as $key=>$max){
+  if(!array_key_exists($key,$post))continue;
+  $v=$post[$key];if(!is_string($v)||strlen($v)>$max)throw new InvalidArgumentException('Проверьте поле: '.$key);
+  $v=trim($v);
+  if($key==='pickup_date'&&$v!==''){$d=DateTimeImmutable::createFromFormat('!Y-m-d',$v);if(!$d||$d->format('Y-m-d')!==$v)throw new InvalidArgumentException('Укажите корректную дату получения.');}
+  $x[$key]=$v;
+ }
+ if(!array_key_exists('parts_mode',$post))return;
+ if($post['parts_mode']!=='rows')throw new InvalidArgumentException('Проверьте детали заказа.');
+ $limits=['name'=>300,'qty'=>12,'material'=>500,'spec'=>4000,'changes'=>6000];$columns=[];
+ foreach($limits as $key=>$max){$col=$post['part_'.$key]??[];if(!is_array($col)||!sloyIsList($col)||count($col)>60)throw new InvalidArgumentException('Проверьте список деталей (до 60).');$columns[$key]=$col;}
+ $count=count($columns['name']);foreach($columns as $col)if(count($col)!==$count)throw new InvalidArgumentException('Поля деталей не совпадают.');
+ $rows=[];for($i=0;$i<$count;$i++){
+  $row=[];foreach($limits as $key=>$max){$v=$columns[$key][$i];if(!is_string($v)||strlen($v)>$max)throw new InvalidArgumentException('Проверьте данные детали.');$row[$key]=trim($v);}
+  if(!array_filter($row,fn($v)=>$v!==''))continue;
+  if($row['name']==='')throw new InvalidArgumentException('Укажите название детали.');
+  if($row['qty']!==''&&(!ctype_digit($row['qty'])||(int)$row['qty']<1||(int)$row['qty']>1000000))throw new InvalidArgumentException('Количество деталей должно быть целым положительным числом.');
+  $rows[]=$row;
+ }
+ $x['parts']=$rows;
+}
+
+// Existing orders already group by customer name. Keep that legacy identity until
+// a stable explicit client ID is saved; profiles never require rewriting old orders.
+function sloyClientId(array $order):string{
+ return sloyId($order['clientId']??null)?$order['clientId']:substr(hash('sha256','sloy-client:'.trim((string)($order['customer']??''))),0,32);
+}
+function sloyClientUrl(string $id=''):string{return '/finance/?sloy=1&view=clients'.($id!==''?'&client='.rawurlencode($id):'');}
+function sloyClientPath(string $root,string $id):string{
+ if(!sloyId($id))fail(404,'Client not found');
+ $p=$root.'/client-'.$id.'.json';if(is_link($p)||is_link($p.'.lock'))throw new RuntimeException('Unsafe client storage');return $p;
+}
+function sloyClientProfile(string $root,string $id):array{
+ $v=readj(sloyClientPath($root,$id),[]);return is_array($v)?$v:[];
+}
+function sloyClients(string $root,array $orders):array{
+ $groups=[];foreach($orders as $r){if(trim((string)($r['customer']??''))==='')continue;$id=sloyClientId($r);if(!isset($groups[$id])){$p=sloyClientProfile($root,$id);$groups[$id]=['profile'=>$p+['id'=>$id,'name'=>$r['customer'],'revision'=>0],'orders'=>[]];}$groups[$id]['orders'][]=$r;}
+ return $groups;
+}
+function sloyResolveClient(string $root,array $old,string $name):string{
+ if(($old['customer']??'')===$name)return sloyClientId($old);
+ if(!empty($old['customer'])){$id=sloyClientId($old);if((sloyClientProfile($root,$id)['name']??'')===$name)return $id;}
+ $matches=[];foreach(glob($root.'/client-*.json')?:[] as $path){if(is_link($path))continue;$id=substr(basename($path),7,-5);if(sloyId($id)&&(sloyClientProfile($root,$id)['name']??'')===$name)$matches[]=$id;}
+ return count($matches)===1?$matches[0]:sloyClientId(['customer'=>$name]);
+}
+function sloyClientLink(string $value,string $kind):string{
+ $value=trim($value);if($value==='')return '';
+ if(preg_match('/[\x00-\x20\x7f]/',$value)||strpos($value,chr(92))!==false)throw new InvalidArgumentException('Укажите корректную ссылку.');
+ if(strpos($value,'://')===false)$value='https://'.$value;
+ $u=parse_url($value);$host=strtolower($u['host']??'');
+ if(!is_array($u)||!in_array(strtolower($u['scheme']??''),['http','https'],true)||$host===''||isset($u['user'])||isset($u['pass'])||isset($u['port']))throw new InvalidArgumentException('Разрешены только обычные ссылки HTTP/HTTPS.');
+ if($kind==='vk'&&!in_array($host,['vk.com','www.vk.com','m.vk.com','vk.ru','www.vk.ru'],true))throw new InvalidArgumentException('Укажите ссылку ВКонтакте.');
+ if($kind==='telegram'&&!in_array($host,['t.me','telegram.me','www.t.me'],true))throw new InvalidArgumentException('Укажите ссылку Telegram.');
+ if(!filter_var($value,FILTER_VALIDATE_URL))throw new InvalidArgumentException('Некорректная ссылка.');
+ return $value;
+}
+function sloyClientInput(array $post):array{
+ $p=[];foreach(['name'=>600,'phone'=>100,'vk'=>1000,'telegram'=>1000,'other'=>1000] as $key=>$max){$v=$post[$key]??'';if(!is_string($v)||strlen($v)>$max)throw new InvalidArgumentException('Проверьте контакты заказчика.');$p[$key]=trim($v);}
+ if($p['name']==='')throw new InvalidArgumentException('Укажите имя заказчика.');
+ if($p['phone']!==''&&(!preg_match('/\A[+0-9 ()-]+\z/D',$p['phone'])||strlen(preg_replace('/\D/','',$p['phone']))<3))throw new InvalidArgumentException('Укажите корректный телефон.');
+ foreach(['vk','telegram','other'] as $key)$p[$key]=sloyClientLink($p[$key],$key);
+ return $p;
+}

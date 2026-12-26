@@ -63,9 +63,9 @@ try {
     if (is_dir($private.'/user-'.$uid)) rmdir($private.'/user-'.$uid);
     rmdir($private);
 }
-function crmRequest(string $private,array $users,string $owner,string $uid,string $order,?array $post=null,string $view=''):array {
+function crmRequest(string $private,array $users,string $owner,string $uid,string $order,?array $post=null,string $view='',array $extra=[]):array {
     $request=['private'=>$private,'users'=>$users,'uid'=>$uid,'admin'=>$uid===$owner,
-        'get'=>['owner'=>$owner,'order'=>$order,'view'=>$view],'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
+        'get'=>array_merge(['owner'=>$owner,'order'=>$order,'view'=>$view],$extra),'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
     if($post!==null)$request['post']['sloy_csrf']=str_repeat('c',64);
     $process=proc_open([PHP_BINARY,__FILE__,'--crm-fixture'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if(!is_resource($process))throw new RuntimeException('Cannot start CRM fixture');
@@ -201,6 +201,59 @@ try {
     [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,['sloy_op'=>'upload','upload_ajax'=>'1','upload_revision'=>(string)$after['revision']]);
     expectSloy($status===400&&isset(json_decode($html,true)['error']),'Upload returns JSON validation error');
 
+    // Pickup, assembly parts and client records use separate fields and owner-only access.
+    $extraPost=$compact;$extraPost['revision']=(string)$after['revision'];
+    $extraPost+=['pickup_date'=>'2027-01-15','pickup_note'=>'Pickup fixture','model_changes'=>'Global fixture edit','parts_mode'=>'rows',
+        'part_name'=>['Case','Antenna'],'part_qty'=>['2','1'],'part_material'=>['PETG blue','PLA black'],
+        'part_spec'=>['80 mm','70 mm'],'part_changes'=>['New hole','Align pin']];
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$extraPost);
+    expectSloy($status===303,'Parts and pickup save: '.$html);
+    $withParts=readj($path);
+    expectSloy(count($withParts['parts'])===2&&$withParts['parts'][1]['changes']==='Align pin'&&$withParts['pickup_date']==='2027-01-15'&&$withParts['quote']==='5600','Parts and pickup persisted, price unchanged');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'Align pin')&&str_contains($html,'Pickup fixture')&&str_contains($html,'data-part-list'),'Order renders parts and notes');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&!str_contains($html,'Align pin')&&!str_contains($html,'Pickup fixture'),'Owner notes remain private');
+    $bad=$extraPost;$bad['revision']=(string)$withParts['revision'];$bad['part_qty'][0]='0';
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,$bad);
+    expectSloy($status===200&&readj($path)===$withParts,'Invalid part quantity does not write');
+    $bad=$extraPost;$bad['revision']=(string)$withParts['revision'];$bad['pickup_date']='2027-02-31';
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,$bad);
+    expectSloy($status===200&&readj($path)===$withParts,'Invalid collection date rejected');
+    $compact['revision']=(string)$withParts['revision'];
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,$compact);
+    $withParts=readj($path);
+    expectSloy($status===303&&count($withParts['parts'])===2&&$withParts['pickup_note']==='Pickup fixture','Older form retains extras');
+
+    $f1=['id'=>str_repeat('1',32),'name'=>'private.stl','size'=>1048576,'shared'=>false];
+    $f2=['id'=>str_repeat('2',32),'name'=>'shared.3mf','size'=>2097152,'shared'=>true];
+    expectSloy(str_contains(sloyFileList(['files'=>[$f1,$f2]],$order),'3,00 МБ всего'),'Total file bytes');
+    $partnerFiles=sloyFileList(['files'=>[$f1,$f2]],$order,$owner,true);
+    expectSloy(str_contains($partnerFiles,'2,00 МБ всего')&&!str_contains($partnerFiles,'private.stl'),'Partner totals only shared files');
+    expectSloy(str_contains(sloyFileList([],$order),'0,00 МБ всего'),'Empty file total');
+
+    $cid=sloyClientId($withParts);
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,'',null,'clients');
+    expectSloy($status===200&&str_contains($html,'Карточка заказчика')&&str_contains($html,$cid),'Client list from existing orders');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,'',null,'clients',['client'=>$cid]);
+    expectSloy($status===200&&str_contains($html,'Телефон')&&str_contains($html,'ВКонтакте'),'Client profile fields');
+    $clientPost=['sloy_op'=>'client_save','revision'=>'0','name'=>'Fixture renamed','phone'=>'+1 555 0100','vk'=>'vk.com/fixture','telegram'=>'https://t.me/fixture','other'=>'https://example.com'];
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,'',$clientPost,'clients',['client'=>$cid]);
+    expectSloy($status===303&&readj($path)===$withParts,'Client profile saved without rewriting order');
+    $profile=sloyClientProfile($root,$cid);
+    expectSloy($profile['vk']==='https://vk.com/fixture'&&$profile['revision']===1,'Link normalized');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,'',null,'clients',['client'=>$cid]);
+    expectSloy($status===200&&str_contains($html,'href="https://vk.com/fixture"')&&str_contains($html,'href="tel:+15550100"')&&str_contains($html,'Fixture order'),'Contact buttons and order history');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'value="Fixture renamed"'),'Renamed client displayed in existing order');
+    expectSloy(sloyResolveClient($root,[],'Fixture renamed')===$cid,'New order resolves current client name');
+    $bad=$clientPost;$bad['revision']='1';$bad['vk']='javascript:alert(1)';
+    [$status]=crmRequest($private,$users,$owner,$owner,'',$bad,'clients',['client'=>$cid]);
+    expectSloy($status===200&&sloyClientProfile($root,$cid)===$profile,'Unsafe link rejected');
+    [$status]=crmRequest($private,$users,$owner,$partnerA,'',null,'clients',['client'=>$cid]);
+    expectSloy($status===403,'Client profile private');
+    [$status]=crmRequest($private,$users,$owner,$partnerA,'',$clientPost,'clients',['client'=>$cid]);
+    expectSloy($status===403&&sloyClientProfile($root,$cid)===$profile,'Partner cannot edit profile');
     expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
 } finally { removeFixtureTree($private); }
 

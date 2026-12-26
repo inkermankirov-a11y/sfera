@@ -129,3 +129,16 @@ test('Payment preview handles partial payment, two printers and rejects over-all
   assert.equal(preview.dataset.invalid,'0');
   assert.match(preview.textContent,/Осталось оплатить: 0.*На окупаемость: 501/);
 });
+
+test('Order extensions stay compact, and file total is returned with the refreshed list', () => {
+  const view = readFileSync(new URL('../server/views.php',import.meta.url),'utf8');
+  const crm = readFileSync(new URL('../server/crm.php',import.meta.url),'utf8');
+  const js=payload.assets['src/sloy.mjs'];
+  assert.match(view,/pickup_date/);
+  assert.match(view,/data-part-list/);
+  assert.match(view,/data-part-template/);
+  assert.match(view,/МБ всего/);
+  assert.match(crm,/sloyFileList\(\$uploaded,\$id\)/);
+  assert.match(js,/fileList\.innerHTML=result\.html/);
+  assert.match(view,/rel="noopener noreferrer"/);
+});

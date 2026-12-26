@@ -24,6 +24,19 @@ function sloyOrderShareView(array $x):string{
  $mode=($x['shareMode']??'unset')==='split'?'split':'solo';$rate=$mode==='split'?(string)max(0,min(100,(int)($x['ownerShare']??50))):'100';
  return '<div class="order-share" data-order-share><input type="hidden" name="shareMode" value="'.e($mode).'"><div class="order-share-amount"><div><small>Мне · <span data-order-own-rate>'.e($rate).' %</span></small><strong data-order-share-value="mine">—</strong></div><div><small>Партнёру · <span data-order-partner-rate>'.(100-(int)$rate).' %</span></small><strong data-order-share-value="partner">—</strong></div></div><input class="order-share-slider" type="range" min="0" max="100" step="1" name="ownerShare" value="'.e($rate).'" aria-label="Моя доля, процент" style="--own:'.e($rate).'%"><div class="order-share-cost"><div><small>Мой филамент</small><strong data-order-share-value="material">—</strong></div><div><small>Мне после филамента</small><strong data-order-share-value="afterMaterial">—</strong></div></div></div>';
 }
+function sloyPartRow(array $r):string{
+ return '<details class="order-part" data-part-row><summary><span data-part-title>'.e(($r['name']??'')!==''?$r['name']:'Новая деталь').'</span></summary><div class="grid">'.
+ sloyField(['part_name[]'=>$r['name']??''],'part_name[]','Деталь','text','maxlength="300"').
+ sloyField(['part_qty[]'=>$r['qty']??''],'part_qty[]','Количество на изделие','number','min="1" step="1" max="1000000"').
+ sloyField(['part_material[]'=>$r['material']??''],'part_material[]','Материал / цвет','text','maxlength="500"').
+ sloyArea(['part_spec[]'=>$r['spec']??''],'part_spec[]','Характеристики: размеры, крепления, требования').
+ sloyArea(['part_changes[]'=>$r['changes']??''],'part_changes[]','Правки этой детали').'</div><button type="button" class="secondary" data-remove-part>Удалить деталь</button></details>';
+}
+function sloyPartsView(array $x):string{
+ $rows=$x['parts']??[];$s='<details class="panel order-details"><summary>Детали и правки <span class="muted" data-parts-count>'.count($rows).'</span></summary>'.sloyArea($x,'model_changes','Общие правки модели').'<input type="hidden" name="parts_mode" value="rows"><div data-part-list>';
+ foreach($rows as $r)$s.=sloyPartRow($r);
+ return $s.'</div><template data-part-template>'.sloyPartRow([]).'</template><button type="button" class="secondary" data-add-part>+ Деталь</button></details>';
+}
 function sloyOrderForm(array $x,string $id,string $payment=""):string{
  $legacy=$id!==''&&!array_key_exists('materials',$x);$rows=$x['materials']??[];
  if($legacy)$rows=[['type'=>array_key_exists($x['material']??'',sloyMaterialTypes())?$x['material']:'Другое','color'=>$x['colors']??'','grams'=>$x['grams']??'','kg'=>$x['kg']??'','waste'=>$x['waste']??'']];
@@ -31,10 +44,11 @@ function sloyOrderForm(array $x,string $id,string $payment=""):string{
  $materials='<input type="hidden" name="materials_mode" value="'.($legacy?'legacy':'rows').'">'.$legacyFields.'<div data-structured-materials'.($legacy?' hidden':'').'><div data-material-list>';
  foreach($rows?:[[]] as $r)$materials.=sloyMaterialRow($r);
  $materials.='</div><template data-material-template>'.sloyMaterialRow([]).'</template><button type="button" class="secondary" data-add-material>+ Добавить материал / цвет</button><p class="fieldnote" data-material-total></p></div>';
- $s='<form method="post" action="'.e(sloyUrl($id)).'" data-estimate class="order-form">'.sloyHidden('save',(string)($x['revision']??0)).'<section class="panel order-basic"><div class="grid">'.sloyField($x,'customer','Заказчик / организация','text','required maxlength="200" list="sloy-customers"').sloyField($x,'title','Название изделия','text','required maxlength="200"').sloyField($x,'deadline','Срок','date').sloyNumField($x,'qty','Тираж, шт.','1').sloyNumField($x,'quote','Полная стоимость для заказчика, ₽').sloySelect($x,'status','Статус',sloyStatuses()).'</div><div class="order-unit"><small>Цена за изделие</small><strong data-order-unit>'.(($x['quote']??'')!==''&&(float)($x['qty']??0)>0?e(number_format((float)$x['quote']/(float)$x['qty'],2,',',' ').' ₽'):'—').'</strong></div>'.sloyOrderShareView($x).$payment.'</section><details class="panel order-details"><summary>Контакты и техническое задание</summary><div class="grid">'.sloyField($x,'contact','Контакты / Telegram','text','maxlength="300"').sloySelect($x,'model','Исходная 3D-модель',sloyModel()).sloyArea($x,'brief','Техническое задание: назначение, размеры, допуски, нагрузка, внешний вид').'</div></details><details class="panel order-details"><summary>Материалы и согласования</summary>'.$materials.'<div class="grid">'.sloyCheck($x,'replaceColor','Допускается замена цвета').sloyCheck($x,'replaceMaterial','Допускается замена материала').sloyCheck($x,'prototype','Нужен пробный образец').sloyArea($x,'conditions','Особые договорённости, допустимые замены, доставка, согласование модели').'</div></details><input type="hidden" name="order_compact" value="1"><input type="hidden" name="plate" value="'.sloyEsc($x['plate']??'1').'"><div class="actions"><button>Сохранить заказ</button><a class="button secondary" href="/finance/?sloy=1">К списку заказов</a></div></form>';return $s;
+ $s='<form method="post" action="'.e(sloyUrl($id)).'" data-estimate class="order-form">'.sloyHidden('save',(string)($x['revision']??0)).'<section class="panel order-basic"><div class="grid">'.sloyField($x,'customer','Заказчик / организация','text','required maxlength="200" list="sloy-customers"').sloyField($x,'title','Название изделия','text','required maxlength="200"').sloyField($x,'deadline','Срок','date').sloyNumField($x,'qty','Тираж, шт.','1').sloyNumField($x,'quote','Полная стоимость для заказчика, ₽').sloySelect($x,'status','Статус',sloyStatuses()).'</div><div class="order-unit"><small>Цена за изделие</small><strong data-order-unit>'.(($x['quote']??'')!==''&&(float)($x['qty']??0)>0?e(number_format((float)$x['quote']/(float)$x['qty'],2,',',' ').' ₽'):'—').'</strong></div>'.sloyOrderShareView($x).$payment.'<div class="order-pickup grid">'.sloyField($x,'pickup_date','Когда заберут заказ','date').sloyField($x,'pickup_note','Комментарий к выдаче','text','maxlength="1000" placeholder="Например, заберёт в январе"').'</div></section><details class="panel order-details"><summary>Контакты и техническое задание</summary><div class="grid">'.sloyField($x,'contact','Контакты / Telegram','text','maxlength="300"').sloySelect($x,'model','Исходная 3D-модель',sloyModel()).sloyArea($x,'brief','Техническое задание: назначение, размеры, допуски, нагрузка, внешний вид').'</div></details>'.sloyPartsView($x).'<details class="panel order-details"><summary>Материалы и согласования</summary>'.$materials.'<div class="grid">'.sloyCheck($x,'replaceColor','Допускается замена цвета').sloyCheck($x,'replaceMaterial','Допускается замена материала').sloyCheck($x,'prototype','Нужен пробный образец').sloyArea($x,'conditions','Особые договорённости, допустимые замены, доставка, согласование модели').'</div></details><input type="hidden" name="order_compact" value="1"><input type="hidden" name="plate" value="'.sloyEsc($x['plate']??'1').'"><div class="actions"><button>Сохранить заказ</button><a class="button secondary" href="/finance/?sloy=1">К списку заказов</a></div></form>';return $s;
 }
 function sloyFileList(array $x,string $id,string $owner='',bool $partner=false):string{
- $s='';foreach($x['files']??[] as $f){if($partner&&empty($f['shared']))continue;$url=sloyUrl($id,$owner).'&file='.rawurlencode($f['id']);$s.='<div class="file"><div><a href="'.e($url).'">'.e($f['name']).'</a><br><small>'.e(number_format($f['size']/1048576,2,',',' ')).' МБ</small></div></div>';}return $s?:'<p class="muted">Нет прикреплённых файлов.</p>';
+ $s='';$count=0;$bytes=0;foreach($x['files']??[] as $f){if($partner&&empty($f['shared']))continue;$count++;$bytes+=(int)$f['size'];$url=sloyUrl($id,$owner).'&file='.rawurlencode($f['id']);$s.='<div class="file"><div><a href="'.e($url).'">'.e($f['name']).'</a><br><small>'.e(number_format($f['size']/1048576,2,',',' ')).' МБ</small></div></div>';}
+ return '<div class="file-total"><small>Файлов: '.e($count).'</small><strong>'.e(number_format($bytes/1048576,2,',',' ')).' МБ всего</strong></div>'.($s?:'<p class="muted">Нет прикреплённых файлов.</p>');
 }
 function sloyOrderFiles(array $x,string $id):string{
  return '<section class="panel order-files"><h2>Файлы заказа</h2><div data-file-list>'.sloyFileList($x,$id).'</div><form method="post" enctype="multipart/form-data" action="'.e(sloyUrl($id)).'" data-order-upload>'.sloyHidden('upload').'<label class="file-drop" data-file-drop><strong>Перетащите файлы сюда</strong><span>или нажмите, чтобы выбрать</span><input type="file" name="attachment" required accept=".jpg,.jpeg,.png,.webp,.heic,.stl,.3mf,.step,.stp,.f3d,.f3z,.blend,.obj,.igs,.iges,.sldprt,.pdf,.zip,.txt"></label><p class="fieldnote">До 50 МБ на файл (может быть ниже по настройкам хостинга). Всего до 512 МБ.</p><p data-upload-status role="status" aria-live="polite"></p><button data-upload-fallback>Прикрепить</button></form></section>';
@@ -51,3 +65,33 @@ function sloyCalculator():string{
 }
 
 function sloyTabs(string $view=''):string{return '<div class="tabs"><a class="button pink" href="/finance/?sloy=1&new=1">+ Новый заказ</a><a class="button secondary" href="/finance/?sloy=1">Заказы</a><a class="button secondary" href="/finance/?sloy=1&view=clients">Заказчики</a><a class="button secondary" href="/finance/?sloy=1&view=calc">Калькулятор</a><a class="button secondary" href="/finance/?sloy=1&view=farm">Ферма</a></div>';}
+
+function sloyClientActions(array $p):string{
+ $s='';if(!empty($p['phone'])){$tel=preg_replace('/[^+0-9]/','',$p['phone']);$s.='<a class="button secondary" href="tel:'.e($tel).'">'.e($p['phone']).'</a>';}
+ foreach(['vk'=>'ВКонтакте','telegram'=>'Telegram','other'=>'Сайт / соцсеть'] as $key=>$label){try{$url=sloyClientLink((string)($p[$key]??''),$key);}catch(InvalidArgumentException $ignored){continue;}if($url!=='')$s.='<a class="button secondary" href="'.e($url).'" target="_blank" rel="noopener noreferrer">'.e($label).' ↗</a>';}
+ return $s!==''?'<div class="client-actions">'.$s.'</div>':'';
+}
+function sloyClientView(array $groups,string $id,array $farm):string{
+ if($id===''){
+  $s='<h1>Заказчики</h1><div class="client-cards">';
+  foreach($groups as $cid=>$group){$p=$group['profile'];$s.='<article class="panel client-card"><h2><a href="'.e(sloyClientUrl($cid)).'">'.e($p['name']).'</a></h2><small>Заказов: '.count($group['orders']).'</small>'.sloyClientActions($p).'<a class="button secondary" href="'.e(sloyClientUrl($cid)).'">Карточка заказчика</a></article>';}
+  return $s.'</div>'.(!$groups?'<p class="muted">Заказчики появятся при создании заказов.</p>':'');
+ }
+ if(!isset($groups[$id]))fail(404,'Client not found');
+ $p=$groups[$id]['profile'];$orders=$groups[$id]['orders'];
+ $s='<a href="'.e(sloyClientUrl()).'">← Заказчики</a><h1>'.e($p['name']).'</h1><section class="panel client-card"><h2>Контакты</h2>'.sloyClientActions($p).
+ '<form method="post" action="'.e(sloyClientUrl($id)).'">'.sloyHidden('client_save',(string)($p['revision']??0)).'<div class="grid">'.
+ sloyField($p,'name','Имя / организация','text','required maxlength="200"').
+ sloyField($p,'phone','Телефон','tel','maxlength="100"').
+ sloyField($p,'vk','ВКонтакте — ссылка','text','maxlength="1000" placeholder="https://vk.com/..."').
+ sloyField($p,'telegram','Telegram — ссылка','text','maxlength="1000" placeholder="https://t.me/..."').
+ sloyField($p,'other','Другая ссылка','text','maxlength="1000"').'</div><button>Сохранить контакты</button></form>';
+ $old=array_unique(array_filter(array_column($orders,'contact')));if($old)$s.='<details><summary>Контакты из прежних заказов</summary><p class="pre">'.e(implode("\n",$old)).'</p></details>';
+ $s.='</section><section class="panel"><h2>Заказы</h2>';
+ foreach($orders as $r)$s.='<div class="order"><div><a href="'.e(sloyUrl($r['id'])).'">'.e($r['title']).'</a></div><div class="order-list-meta"><span class="tag">'.e(sloyStatuses()[$r['status']]??'').'</span><strong>'.e(sloyOrderPrice($r)).'</strong><small>'.e(farmPaymentStatus($farm,$r)).'</small></div></div>';
+ return $s.'</section>';
+}
+function sloyPickupSummary(array $r):string{
+ $date=$r['pickup_date']??'';$note=$r['pickup_note']??'';if($date===''&&$note==='')return '';
+ return '<small class="order-pickup-note">Выдача: '.e($date).($date!==''&&$note!==''?' · ':'').e($note).'</small>';
+}
