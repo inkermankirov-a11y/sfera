@@ -101,3 +101,12 @@
 .client-card form{width:100%}.client-card form button{margin-top:12px}
 .client-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .client-card>.button{margin-top:auto}
+
+.workshop-head,.workshop-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.workshop-head h1,.workshop-head h2{margin:0}.workshop-head{margin-bottom:16px}
+.workshop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}
+.workshop-grid .panel{margin:0}.workshop-grid progress{width:100%;height:12px;display:block;margin:10px 0;accent-color:#e87931}
+.workshop-usage-row{display:grid;grid-template-columns:2fr 1fr auto;gap:10px;align-items:end;margin:10px 0}
+.workshop-usage-row button{margin:0}.workshop-job{border-top:1px solid #dfe5ec;padding:12px 0}
+.workshop-actions{justify-content:flex-start}.workshop-actions label{min-width:170px}
+@media(max-width:600px){.workshop-usage-row{grid-template-columns:1fr 1fr}.workshop-usage-row label:first-child{grid-column:1/-1}.workshop-head h1{font-size:1.55rem}}

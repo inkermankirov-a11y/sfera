@@ -7,7 +7,7 @@ $hosted = file_get_contents(__DIR__.'/../../hosting/index.php');
 $boundary = strpos($hosted, '/* Sloy CRM:');
 if ($boundary === false) throw new RuntimeException('Sloy block not found');
 eval(substr($hosted, 5, $boundary - 5));
-foreach (['support', 'views', 'farm', 'farm-views', 'crm'] as $name) require __DIR__.'/../server/'.$name.'.php';
+foreach (['support', 'views', 'farm', 'farm-views', 'workshop', 'workshop-views', 'crm'] as $name) require __DIR__.'/../server/'.$name.'.php';
 
 // Exercise the real CRM request handler in a child PHP process because it
 // terminates requests with exit. All fixtures live in a temporary directory.
