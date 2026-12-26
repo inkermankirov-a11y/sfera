@@ -74,3 +74,39 @@ test('Farm is an owner-only route and uses independent storage', () => {
   assert.match(payload.assets['src/sloy.mjs'], /data-farm-preview/);
   assert.match(payload.assets['src/sloy.css'], /\.farm-card/);
 });
+
+test('Farm photos are embedded locally and every display mode is styled', () => {
+  const css = payload.assets['src/sloy.css'];
+  assert.match(css, /\.farm-photo-kingroon\{background-image:url\("data:image\/jpeg;base64,[A-Za-z0-9+/=]+"/);
+  assert.match(css, /\.farm-photo-bambu-combo\{background-image:url\("data:image\/png;base64,[A-Za-z0-9+/=]+"/);
+  for (const mode of ['list','tiles','cards']) assert.ok(css.includes('data-farm-gallery='+mode));
+});
+
+test('Farm display preferences restore, switch and tolerate blocked storage', async () => {
+  const {runInNewContext} = await import('node:vm');
+  const js = payload.assets['src/sloy.mjs'];
+  const start = js.indexOf('// Farm view preference changes only presentation;');
+  assert.ok(start > 0);
+  const simulate = (saved, blocked=false) => {
+    const gallery = {dataset:{}};
+    const buttons = ['list','tiles','cards'].map(farmLayout=>({
+      dataset:{farmLayout},setAttribute(key,value){this[key]=value},
+      addEventListener(event,callback){this[event]=callback}
+    }));
+    const store = {getItem(){if(blocked)throw Error('blocked');return saved},
+      setItem(key,value){if(blocked)throw Error('blocked');this.saved=value}};
+    runInNewContext(js.slice(start), {document:{querySelector:()=>gallery,querySelectorAll:()=>buttons},localStorage:store});
+    return {gallery,buttons,store};
+  };
+  const x = simulate('tiles');
+  assert.equal(x.gallery.dataset.farmGallery,'tiles');
+  assert.equal(x.buttons[1]['aria-pressed'],'true');
+  x.buttons[0].click();
+  assert.equal(x.gallery.dataset.farmGallery,'list');
+  assert.equal(x.store.saved,'list');
+  assert.equal(x.buttons[1]['aria-pressed'],'false');
+  assert.equal(simulate('invalid').gallery.dataset.farmGallery,'cards');
+  const y=simulate(null,true);
+  y.buttons[1].click();
+  assert.equal(y.gallery.dataset.farmGallery,'tiles');
+});

@@ -41,6 +41,12 @@ try{
  farmExpect($status===303&&is_file($path),'Private import saved');
  $db=readj($path);[$p1,$p2]=array_keys($db['printers']);
  farmExpect(count($db['printers'])===2&&$db['revision']===1,'Imported two cards');
+ farmExpect(farmPhotoKey('Kingroon KL-P1 230')==='kingroon'&&farmPhotoKey('Bambu Lab P1S Combo')==='bambu-combo','Catalogue photos match models');
+ farmExpect(farmPhotoKey('P1S')===''&&farmPhotoKey('Other model')==='','No incorrect model photo');
+ farmExpect(str_contains(farmPhoto(['model'=>'Bambu Lab P1S Combo']),'farm-photo-bambu-combo'),'Photo included');
+ [$status,$html]=farmFixture($private,$owners,$a,$a);
+ farmExpect($status===200&&str_contains($html,'data-farm-gallery="cards"')&&str_contains($html,'data-farm-layout="list"')&&str_contains($html,'data-farm-layout="tiles"')&&str_contains($html,'data-farm-layout="cards"'),'Three modes rendered');
+ farmExpect(str_contains($html,'farm-photo-empty')&&readj($path)===$db,'Unknown models use placeholder; gallery is read-only');
  farmExpect(sloyIsList([])&&sloyIsList(['a','b'])&&!sloyIsList([1=>'a']),'Compatibility list check');
  [$status]=farmFixture($private,$owners,$a,$a,[],['sloy_op'=>'farm_import','revision'=>'1','import'=>json_encode($rows)]);
  farmExpect($status===200&&readj($path)['revision']===1,'No repeated import');
