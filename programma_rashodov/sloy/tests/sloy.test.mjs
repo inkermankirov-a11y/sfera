@@ -17,3 +17,18 @@ test('заказ: разные материалы и цвета, отходы н
  assert.equal(estimate(x,[...rows,{type:'PLA',color:'black',grams:'2',kg:'',waste:''}]).suggested,null);
  assert.equal(estimate({qty:2,plate:2,grams:45,kg:1000,model:'ready',plateHours:3,printRate:30}).material,90);
 });
+
+import {orderShareEstimate} from '../calculators/sloy-core.mjs';
+test('доли выручки заказа не зависят от личных расходов, копейки сохраняются',()=>{
+ const x={quote:'5500',shareMode:'split',ownerShare:'50'};
+ assert.deepEqual(orderShareEstimate(x,400),{rate:50,mine:2750,partner:2750,material:400,afterMaterial:2350});
+ assert.equal(orderShareEstimate({...x,ownerShare:'70'},120).mine,3850);
+ assert.equal(orderShareEstimate({...x,shareMode:'solo'},400).mine,5500);
+ assert.equal(orderShareEstimate({...x,shareMode:'unset'},400).mine,null);
+ assert.equal(orderShareEstimate({...x,quote:''},400).mine,null);
+ assert.equal(orderShareEstimate(x,null).afterMaterial,null);
+ assert.equal(orderShareEstimate({...x,quote:'1.01'},0).mine,0.51);
+ assert.equal(orderShareEstimate({...x,quote:'1.01'},0).partner,0.5);
+ assert.equal(orderShareEstimate({...x,ownerShare:'101'},400).mine,null);
+ assert.equal(orderShareEstimate({...x,ownerShare:'0'},400).afterMaterial,-400);
+});

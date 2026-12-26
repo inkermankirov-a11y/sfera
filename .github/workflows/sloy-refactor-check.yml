@@ -1,13 +1,13 @@
 name: Sloy refactor checks
 on:
   push:
-    branches: [refactor/sloy-structure, feature/sloy-farm]
+    branches: [refactor/sloy-structure, 'feature/sloy-*']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
-    if: github.ref == 'refs/heads/refactor/sloy-structure' || github.ref == 'refs/heads/feature/sloy-farm'
+    if: github.ref == 'refs/heads/refactor/sloy-structure' || startsWith(github.ref, 'refs/heads/feature/sloy-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
