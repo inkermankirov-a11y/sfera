@@ -176,6 +176,21 @@ try {
     $materialPost['revision']=(string)$saved['revision'];$materialPost['material_grams'][1]='-1';
     [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$materialPost);
     expectSloy($status===200&&readj($path)===$saved,'Negative material rejected without changing order');
+    $sharePost=$materialPost;$sharePost['revision']=(string)$saved['revision'];$sharePost['material_grams'][1]='10';$sharePost['shareMode']='split';$sharePost['ownerShare']='50';$sharePost['partnerFee']='321';
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$sharePost);
+    expectSloy($status===303,'Revenue share save: '.$html);
+    $withShare=readj($path);
+    expectSloy($withShare['shareMode']==='split'&&$withShare['ownerShare']==='50'&&$withShare['quote']==='5500'&&$withShare['partnerFee']==='321','Revenue split independent of quote and partner assignment fee');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'data-order-share')&&str_contains($html,'name="ownerShare" value="50"'),'Share slider for owner');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&!str_contains($html,'data-order-share')&&!str_contains($html,'5500'),'Private revenue split not shown to partner');
+    $sharePost['revision']=(string)$withShare['revision'];$sharePost['ownerShare']='101';
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$sharePost);
+    expectSloy($status===200&&readj($path)===$withShare,'Invalid share rejected');
+    unset($sharePost['ownerShare'],$sharePost['shareMode']);
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$sharePost);
+    expectSloy($status===303&&readj($path)['ownerShare']==='50','Old form retains saved share');
     expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
 } finally { removeFixtureTree($private); }
 

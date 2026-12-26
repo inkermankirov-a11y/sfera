@@ -28,6 +28,15 @@ export function orderMaterialEstimate(rows,qty,plates){
  }
  return {grams:valid?grams:null,totalGrams:valid&&qty>0&&plates>0?qty*grams+plates*waste:null,priced,cost:valid&&priced&&qty>0&&plates>0?cost:null};
 }
+// Split the agreed gross price, keeping the total exact at kopeck precision.
+export function orderShareEstimate(x,material=null){
+ const hasQuote=x.quote!==''&&x.quote!==null&&x.quote!==undefined&&Number.isFinite(Number(x.quote))&&Number(x.quote)>=0&&Number(x.quote)<=1e9;
+ const rate=x.shareMode==='solo'?100:x.shareMode==='split'&&x.ownerShare!==''&&x.ownerShare!==null&&x.ownerShare!==undefined&&Number.isInteger(Number(x.ownerShare))&&Number(x.ownerShare)>=0&&Number(x.ownerShare)<=100?Number(x.ownerShare):null;
+ const total=hasQuote?Math.round(Number(x.quote)*100):null;
+ const mine=total!==null&&rate!==null?Math.round(total*rate/100):null;
+ const m=material!==null&&Number.isFinite(material)&&material>=0?Math.round(material*100):null;
+ return {rate,mine:mine===null?null:mine/100,partner:mine===null?null:(total-mine)/100,material:m===null?null:m/100,afterMaterial:mine===null||m===null?null:(mine-m)/100};
+}
 export function settlement({revenue,myCost=0,partnerCost=0,myQty=0,qty=1,mode='revenue',rate=50,receiver='partner',transferred=0}){
  let mine=mode==='production'?revenue/qty*myQty:mode==='unit'?myQty*rate:mode==='ownPercent'?revenue/qty*myQty*rate/100:mode==='profit'?myCost+(revenue-myCost-partnerCost)*rate/100:revenue*rate/100;
  const partner=revenue-mine;const due=receiver==='partner'?mine:-partner;return {mine,partner,myProfit:mine-myCost,partnerProfit:partner-partnerCost,due,remaining:due-transferred};

@@ -61,3 +61,11 @@ function sloyApplyMaterials(array &$x,array $rows):void{
 function sloyOrderPrice(array $x):string{
  return ($x['quote']??'')!==''?number_format((float)$x['quote'],2,',',' ').' ₽':'Цена не согласована';
 }
+
+// Allocation of the customer's agreed price is an internal agreement, not a payment.
+function sloyApplyOrderShare(array &$x,array $post):void{
+ if(!array_key_exists('shareMode',$post)&&!array_key_exists('ownerShare',$post))return;
+ $mode=$post['shareMode']??null;$rate=$post['ownerShare']??null;
+ if(!is_string($mode)||!in_array($mode,['unset','solo','split'],true)||!is_string($rate)||!preg_match('/\A(?:100|[1-9]?[0-9])\z/D',$rate))throw new InvalidArgumentException('Проверьте распределение выручки (от 0 до 100 %).');
+ $x['shareMode']=$mode;$x['ownerShare']=$rate;
+}
