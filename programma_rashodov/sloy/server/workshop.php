@@ -50,12 +50,40 @@ function workshopJobCost(array $j):array{
  foreach($j['usage'] as $u){$cost+=$u['cost']??0;$plastic+=$u['cost']??0;$grams+=$u['grams'];if($u['cost']===null)$known=false;}
  return ['cost'=>$cost,'grams'=>$grams,'known'=>$known,'plastic'=>$plastic,'energy'=>$energy,'other'=>$other];
 }
+// A catalogue is a read-only projection of orders plus optional independent model edits.
+function workshopCatalog(array $db,array $orders):array{
+ $models=$db['models']??[];$sourceMap=[];
+ foreach($models as $key=>&$m){$m['source_orders']=[];$src=$m['source_order']??'';if(isset($orders[$src])&&!isset($sourceMap[$src]))$sourceMap[$src]=$key;}unset($m);
+ // Materialize original order identities before attaching repeats.
+ foreach($orders as $oid=>$o){
+  if(isset($sourceMap[$oid]))continue;
+  $ref=$o['model_source']??'';
+  if(sloyId($ref)&&($ref!==$oid)&&(isset($models[$ref])||isset($orders[$ref])))continue;
+  if(!isset($models[$oid])){
+   $materials=[];foreach($o['materials']??[] as $r){$label=trim(($r['type']??'').' '.($r['color']??''));if($label!=='')$materials[]=$label;}
+   $models[$oid]=['name'=>$o['title'],'material'=>$materials?implode(', ',array_unique($materials)):($o['material']??''),'description'=>$o['brief']??'','settings'=>'','price'=>farmQuote($o),'files'=>[],'source_order'=>$oid,'source_orders'=>[]];
+  }
+  $sourceMap[$oid]=$oid;
+ }
+ foreach($orders as $oid=>$o){
+  $ref=$o['model_source']??'';$mid=$sourceMap[$oid]??($sourceMap[$ref]??$ref);
+  if(!isset($models[$mid])){ // Broken legacy reference: never hide an actual order.
+   $mid=$oid;$models[$mid]=['name'=>$o['title'],'material'=>$o['material']??'','description'=>$o['brief']??'','settings'=>'','price'=>farmQuote($o),'files'=>[],'source_order'=>$oid,'source_orders'=>[]];
+  }
+  $models[$mid]['source_orders'][]=$oid;
+  $seen=[];foreach($models[$mid]['files']??[] as $f)$seen[$f['id']]=true;
+  foreach($o['files']??[] as $f){if(!sloyId($f['id']??null)||isset($seen[$f['id']]))continue;$f['shared']=false;$f['version']='Из заказа';$f['active']=true;$models[$mid]['files'][]=$f;$seen[$f['id']]=true;}
+ }
+ return $models;
+}
+function workshopModelForOrder(array $catalog,string $oid):string{foreach($catalog as $id=>$m)if(in_array($oid,$m['source_orders']??[],true))return $id;return $oid;}
+function workshopStoredModel(array $m):array{unset($m['source_orders']);return $m;}
 function workshopModel(array $in,?array $old,array $orders):array{
  $v=[];foreach(['name'=>600,'material'=>500,'description'=>12000,'settings'=>6000] as $k=>$max)$v[$k]=farmText($in,$k,$max);
  if($v['name']==='')throw new InvalidArgumentException('Укажите название модели.');
  $v['price']=workshopNumber($in,'price',true);$v['files']=$old['files']??[];
- $source=farmText($in,'source_order',32);
- if(!$old&&$source!==''){if(!isset($orders[$source]))throw new InvalidArgumentException('Заказ не найден.');foreach($orders[$source]['files']??[] as $f){$f['shared']=false;$f['version']='Из заказа';$f['active']=true;$v['files'][]=$f;}}
+ $source=$old['source_order']??farmText($in,'source_order',32);
+ if($source!==''){if(!$old&&!isset($orders[$source]))throw new InvalidArgumentException('Заказ не найден.');$v['source_order']=$source;}
  return $v;
 }
 function workshopChange(array $db,array $in,array $farm,array $orders):array{
@@ -78,12 +106,15 @@ function workshopChange(array $db,array $in,array $farm,array $orders):array{
   foreach($db['jobs'][$id]['usage'] as $sid=>$u)$db['spools'][$sid]['remaining']+=$u['grams'];
   $db['jobs'][$id]['void']=true;$db['jobs'][$id]['voided']=gmdate('c');
  }elseif($op==='model_save'){
-  if($id!==''&&!isset($db['models'][$id]))throw new InvalidArgumentException('Модель не найдена.');
+  $catalog=workshopCatalog($db,$orders);$source=farmText($in,'source_order',32);
+  if($id===''&&$source!==''){if(!isset($orders[$source]))throw new InvalidArgumentException('Заказ не найден.');$id=workshopModelForOrder($catalog,$source);}
+  if($id!==''&&!isset($catalog[$id]))throw new InvalidArgumentException('Модель не найдена.');
   if($id===''){if(count($db['models'])>=1000)throw new InvalidArgumentException('Лимит моделей.');$id=bin2hex(random_bytes(16));}
-  $db['models'][$id]=workshopModel($in,$db['models'][$id]??null,$orders);
+  $db['models'][$id]=workshopModel($in,$catalog[$id]??null,$orders);
  }elseif($op==='model_toggle'){
-  $fid=farmText($in,'file_id',32);if(!isset($db['models'][$id]))throw new InvalidArgumentException('Модель не найдена.');
-  $found=false;foreach($db['models'][$id]['files'] as &$f)if($f['id']===$fid){$f['active']=empty($f['active']);$found=true;break;}unset($f);if(!$found)throw new InvalidArgumentException('Файл не найден.');
+  $fid=farmText($in,'file_id',32);$catalog=workshopCatalog($db,$orders);if(!isset($catalog[$id]))throw new InvalidArgumentException('Модель не найдена.');$model=$catalog[$id];
+  $found=false;foreach($model['files'] as &$f)if($f['id']===$fid){$f['active']=empty($f['active']);$found=true;break;}unset($f);if(!$found)throw new InvalidArgumentException('Файл не найден.');
+  $db['models'][$id]=workshopStoredModel($model);
  }else throw new InvalidArgumentException('Неизвестное действие.');
  $db['revision']++;return $db;
 }
@@ -105,7 +136,7 @@ function workshopUpload(string $root,array $in):void{
  $name=preg_replace('/[\x00-\x1f\x7f]/u','',basename(str_replace(chr(92),'/',$up['name'])));$ext=strtolower(pathinfo($name,PATHINFO_EXTENSION));if(!in_array($ext,['jpg','jpeg','png','webp','heic','stl','3mf','step','stp','f3d','f3z','blend','obj','igs','iges','sldprt','pdf','zip','txt','gcode'],true)||strlen($name)>240)throw new InvalidArgumentException('Неподдерживаемый тип файла.');
  $id=farmText($in,'item_id',32);$version=farmText($in,'version',100)?:'1';
  locked($root.'/upload-quota',function()use($root,$p,$up,$name,$id,$version,$in){$sum=0;foreach(glob($root.'/file-*')?:[] as $f)if(is_file($f))$sum+=filesize($f);if($sum+$up['size']>536870912)throw new InvalidArgumentException('Достигнут общий лимит файлов 512 МБ.');
-  locked($p,function()use($root,$p,$up,$name,$id,$version,$in){$db=workshopRead($root);if((string)$db['revision']!==farmText($in,'revision',20)||!isset($db['models'][$id]))throw new InvalidArgumentException('Модель изменилась, обновите страницу.');if(count($db['models'][$id]['files'])>=100)throw new InvalidArgumentException('Лимит 100 файлов модели.');
+  locked($p,function()use($root,$p,$up,$name,$id,$version,$in){$db=workshopRead($root);$catalog=workshopCatalog($db,farmOrders($root));if((string)$db['revision']!==farmText($in,'revision',20)||!isset($catalog[$id]))throw new InvalidArgumentException('Модель изменилась, обновите страницу.');$db['models'][$id]=workshopStoredModel($catalog[$id]);if(count($db['models'][$id]['files'])>=100)throw new InvalidArgumentException('Лимит 100 файлов модели.');
    $fid=bin2hex(random_bytes(16));$dest=$root.'/file-'.$fid;if(!move_uploaded_file($up['tmp_name'],$dest))throw new RuntimeException('Upload failed');chmod($dest,0600);
    try{$db['models'][$id]['files'][]=['id'=>$fid,'name'=>$name,'size'=>(int)$up['size'],'kind'=>'Модель','shared'=>false,'created'=>gmdate('c'),'version'=>$version,'active'=>true];$db['revision']++;writej($p,$db);}catch(Throwable $e){unlink($dest);throw $e;}
   });
@@ -114,7 +145,7 @@ function workshopUpload(string $root,array $in):void{
 function workshopController(string $root,string $view):void{
  $p=workshopPath($root);$db=workshopRead($root);$farm=farmLedger($root);$orders=farmOrders($root);$id=$_GET['item']??'';if(!is_string($id)||($id!==''&&$id!=='new'&&!sloyId($id)))fail(404,'Not found');
  if(isset($_GET['model_file'])&&$view==='models'){
-  $fid=$_GET['model_file'];if(!sloyId($fid)||!isset($db['models'][$id]))fail(404,'Not found');foreach($db['models'][$id]['files'] as $f)if($f['id']===$fid){$file=$root.'/file-'.$fid;if(!is_file($file)||is_link($file))fail(404,'Not found');session_write_close();header('Content-Type: application/octet-stream');header('Content-Disposition: attachment; filename="download"; filename*=UTF-8'.chr(39).chr(39).rawurlencode($f['name']));header('Content-Length: '.filesize($file));readfile($file);exit;}fail(404,'Not found');
+  $fid=$_GET['model_file'];$catalog=workshopCatalog($db,$orders);if(!sloyId($fid)||!isset($catalog[$id]))fail(404,'Not found');foreach($catalog[$id]['files'] as $f)if($f['id']===$fid){$file=$root.'/file-'.$fid;if(!is_file($file)||is_link($file))fail(404,'Not found');session_write_close();header('Content-Type: application/octet-stream');header('Content-Disposition: attachment; filename="download"; filename*=UTF-8'.chr(39).chr(39).rawurlencode($f['name']));header('Content-Length: '.filesize($file));readfile($file);exit;}fail(404,'Not found');
  }
  $error='';if($_SERVER['REQUEST_METHOD']==='POST'){checkcsrf($_POST['sloy_csrf']??null);try{
   $op=farmText($_POST,'sloy_op',40);
