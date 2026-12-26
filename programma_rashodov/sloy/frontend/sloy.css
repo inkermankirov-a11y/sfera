@@ -19,5 +19,17 @@
 .order-details>summary{margin:0;font-size:15px;list-style-position:inside}.order-details[open]>summary{margin-bottom:14px}.order-details .panel{margin:10px 0 0}.order-material{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;gap:8px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}.material-remove{min-height:36px;color:#a33b43}.order-material+button,[data-add-material],[data-convert-materials]{margin:10px 0}.order-details [data-material-total]{margin:6px 0 12px}.order-details .grid{margin-top:8px}.order-details .summary{padding:12px}
 @media(max-width:650px){.order-material{grid-template-columns:repeat(2,minmax(0,1fr))}.order-basic input[name=quote]{font-size:18px}}
 
-/* Order revenue share, independent of production estimate and actual payments. */
-.order-share{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.order-share h3{margin:0 0 8px;font-size:16px}.order-share .grid{align-items:end}.order-share-half{min-height:36px}.order-share-labels{display:flex;justify-content:space-between;gap:8px;margin:12px 0 5px;font-size:13px}.order-share-labels b:first-child{color:#b85422}.order-share-labels b:last-child{color:#087e73}.order-share-bar{height:9px;border-radius:20px;overflow:hidden;background:#25ad9f}.order-share-bar span{height:100%;display:block;background:#f18a43}.order-share-bar.is-unset{background:#dce4ec}.order-share input[type=range]{accent-color:#e87935;background:transparent;border:0;padding:0;min-height:28px}.order-share-amount{padding:10px 0;align-items:start!important}.order-share-amount small,.order-share-cost small{display:block}.order-share-amount strong{font-size:20px;color:var(--ink)}.order-share-cost{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid var(--line);padding-top:8px}.order-share-cost strong{font-size:17px}.order-share .fieldnote{margin:8px 0 0}
+/* One two-colour interactive range for the order revenue split. */
+.order-share{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.order-share-amount,.order-share-cost{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.order-share-amount>div:last-child,.order-share-cost>div:last-child{text-align:right}
+.order-share-amount small,.order-share-cost small{display:block}
+.order-share-amount strong{font-size:20px;color:var(--ink)}
+.order-share-amount>div:first-child small{color:#b85422}.order-share-amount>div:last-child small{color:#087e73}
+.order-share .order-share-slider{appearance:none;-webkit-appearance:none;display:block;width:100%;height:34px;min-height:34px;margin:2px 0 5px;padding:0;border:0;background:transparent;cursor:pointer;--own:100%}
+.order-share-slider::-webkit-slider-runnable-track{height:10px;border-radius:20px;background:linear-gradient(to right,#f18a43 0%,#f18a43 var(--own),#25ad9f var(--own),#25ad9f 100%)}
+.order-share-slider::-moz-range-track{height:10px;border-radius:20px;background:linear-gradient(to right,#f18a43 0%,#f18a43 var(--own),#25ad9f var(--own),#25ad9f 100%)}
+.order-share-slider::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border:2px solid #fff;border-radius:50%;background:#21334d;box-shadow:0 1px 5px #17283f55;margin-top:-7px}
+.order-share-slider::-moz-range-thumb{width:20px;height:20px;border:2px solid #fff;border-radius:50%;background:#21334d;box-shadow:0 1px 5px #17283f55}
+.order-share-slider:focus-visible{outline:2px solid #e87935;outline-offset:1px}
+.order-share-cost{border-top:1px solid var(--line);padding-top:7px}.order-share-cost strong{font-size:15px}
