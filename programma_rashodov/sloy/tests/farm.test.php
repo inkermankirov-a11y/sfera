@@ -41,6 +41,7 @@ try{
  farmExpect($status===303&&is_file($path),'Private import saved');
  $db=readj($path);[$p1,$p2]=array_keys($db['printers']);
  farmExpect(count($db['printers'])===2&&$db['revision']===1,'Imported two cards');
+ farmExpect(sloyIsList([])&&sloyIsList(['a','b'])&&!sloyIsList([1=>'a']),'Compatibility list check');
  [$status]=farmFixture($private,$owners,$a,$a,[],['sloy_op'=>'farm_import','revision'=>'1','import'=>json_encode($rows)]);
  farmExpect($status===200&&readj($path)['revision']===1,'No repeated import');
  $alloc=['sloy_op'=>'farm_alloc','revision'=>'1','order_id'=>$oid,'revenue'=>'600','cost'=>'200','mode'=>'percent','shares'=>[$p1=>'25',$p2=>'75']];

@@ -33,3 +33,5 @@
 .order-share-slider::-moz-range-thumb{width:20px;height:20px;border:2px solid #fff;border-radius:50%;background:#21334d;box-shadow:0 1px 5px #17283f55}
 .order-share-slider:focus-visible{outline:2px solid #e87935;outline-offset:1px}
 .order-share-cost{border-top:1px solid var(--line);padding-top:7px}.order-share-cost strong{font-size:15px}
+/* One simple drop zone for order attachments. */
+.file-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:110px;gap:4px;padding:18px;border:2px dashed #b6c7d7;border-radius:10px;background:#f5f8fc;cursor:pointer;text-align:center}.file-drop strong{font-size:15px}.file-drop span{font-weight:400;color:var(--muted)}.file-drop input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.file-drop:focus-within,.file-drop.drag-active{border-color:var(--orange);background:#fff3e8}.file-drop.uploading{opacity:.7;cursor:progress}.order-files [data-upload-status]:empty{display:none}.order-files [data-file-list]{margin-bottom:10px}

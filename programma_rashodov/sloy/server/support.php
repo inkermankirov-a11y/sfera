@@ -42,7 +42,7 @@ function sloyAddComment(array &$x,bool $isOwn,string $text):void{
 function sloyMaterialTypes():array{return ['Не определён'=>'Не определён','PLA'=>'PLA','PLA+'=>'PLA+','PETG'=>'PETG','ABS'=>'ABS','ASA'=>'ASA','TPU'=>'TPU','Другое'=>'Другое'];}
 function sloyMaterialRows(array $post):array{
  $fields=['type','color','grams','kg','waste'];$columns=[];
- foreach($fields as $key){$col=$post['material_'.$key]??[];if(!is_array($col)||!array_is_list($col)||count($col)>40)throw new InvalidArgumentException('Проверьте строки материалов (до 40).');$columns[$key]=$col;}
+ foreach($fields as $key){$col=$post['material_'.$key]??[];if(!is_array($col)||!sloyIsList($col)||count($col)>40)throw new InvalidArgumentException('Проверьте строки материалов (до 40).');$columns[$key]=$col;}
  $count=count($columns['type']);foreach($columns as $col)if(count($col)!==$count)throw new InvalidArgumentException('Строки материалов не совпадают.');
  $rows=[];for($i=0;$i<$count;$i++){$row=[];foreach($fields as $key){$value=$columns[$key][$i];if(!is_string($value)||strlen($value)>($key==='color'?500:100))throw new InvalidArgumentException('Проверьте поле материала.');$row[$key]=trim($value);}
  if(!array_key_exists($row['type'],sloyMaterialTypes()))throw new InvalidArgumentException('Выберите тип материала.');
@@ -69,3 +69,6 @@ function sloyApplyOrderShare(array &$x,array $post):void{
  if(!is_string($mode)||!in_array($mode,['unset','solo','split'],true)||!is_string($rate)||!preg_match('/\A(?:100|[1-9]?[0-9])\z/D',$rate))throw new InvalidArgumentException('Проверьте распределение выручки (от 0 до 100 %).');
  $x['shareMode']=$mode;$x['ownerShare']=$rate;
 }
+
+// The hosting runtime may be PHP 8.0, before the built-in array_is_list.
+function sloyIsList(array $v):bool{$i=0;foreach($v as $k=>$unused)if($k!==$i++)return false;return true;}

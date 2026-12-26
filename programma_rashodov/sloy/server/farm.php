@@ -69,7 +69,7 @@ function farmEvent(array $input,string $printer):array{
 function farmReadImport(string $raw):array{
  if(strlen($raw)>100000)throw new InvalidArgumentException('Слишком большой импорт.');
  try{$rows=json_decode($raw,true,32,JSON_THROW_ON_ERROR);}catch(JsonException $ex){throw new InvalidArgumentException('Некорректный JSON.');}
- if(!is_array($rows)||!array_is_list($rows)||!count($rows)||count($rows)>100)throw new InvalidArgumentException('Ожидается список принтеров (1–100).');
+ if(!is_array($rows)||!sloyIsList($rows)||!count($rows)||count($rows)>100)throw new InvalidArgumentException('Ожидается список принтеров (1–100).');
  $result=[];foreach($rows as $row){if(!is_array($row))throw new InvalidArgumentException('Некорректная карточка.');$id=bin2hex(random_bytes(16));$result[$id]=farmPrinter($row,$id);}
  return $result;
 }

@@ -52,7 +52,8 @@ test('Sloy routing, authorization and navigation keep the existing contracts', (
   assert.match(prefix, /\$admin\?'<a class="sloy-nav" href="\/finance\/\?sloy=1"/);
   assert.ok(payload.html.includes('__SLOY_NAV__'));
   assert.ok(views.includes('href="/finance/"'));
-  for (const view of ['clients', 'calc', 'partners', 'farm']) assert.ok(views.includes('&view=' + view));
+  assert.ok(!views.includes('&view=partners'));
+  for (const view of ['clients', 'calc', 'farm']) assert.ok(views.includes('&view=' + view));
   assert.ok(crm.includes('sloyUrl($id,$isOwn?\'\':$owner)'));
   assert.ok(crm.includes("checkcsrf($_POST['sloy_csrf']??null)"));
   assert.ok(crm.includes("($x['partnerUid']??'')!==$uid"));
