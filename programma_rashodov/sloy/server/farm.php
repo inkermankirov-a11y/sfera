@@ -58,6 +58,31 @@ function farmAllocation(array $db,array $input,array $order):array{
  if($total>$available)throw new InvalidArgumentException('Распределение превышает фактическую прибыль заказа.');
  return ['order'=>$order['id'],'title'=>$order['title'],'revenue'=>$revenue,'cost'=>$cost,'shares'=>$shares,'updated'=>gmdate('c')];
 }
+// Cash received and explicitly earmarked for equipment, not estimated profit.
+function farmPayment(array $db,array $input,array $order):array{
+ $received=farmDecimal($input['revenue']??'');
+ $raw=$input['shares']??[];if(!is_array($raw))throw new InvalidArgumentException('Проверьте суммы для принтеров.');
+ $shares=[];$total=0;
+ foreach($raw as $id=>$value){
+  if(!is_string($id)||!isset($db['printers'][$id]))throw new InvalidArgumentException('Неизвестный принтер.');
+  $amount=farmDecimal($value,2,true)??0;if($amount>0)$shares[$id]=$amount;$total+=$amount;
+ }
+ if($total>$received)throw new InvalidArgumentException('На принтеры нельзя направить больше фактически полученной оплаты.');
+ $old=$db['allocations'][$order['id']]??[];
+ return array_merge($old,['order'=>$order['id'],'title'=>$order['title'],'revenue'=>$received,'shares'=>$shares,'basis'=>'cash','updated'=>gmdate('c')]);
+}
+function farmQuote(array $order):?int{
+ $value=$order['quote']??'';return is_numeric($value)&&is_finite((float)$value)&&(float)$value>=0?(int)round((float)$value*100):null;
+}
+function farmPaymentInfo(array $db,array $order):array{
+ $a=$db['allocations'][$order['id']??'']??null;$quote=farmQuote($order);
+ $paid=$a===null?null:(int)$a['revenue'];
+ return ['paid'=>$paid,'due'=>$quote===null||$paid===null?null:max(0,$quote-$paid),'over'=>$quote===null||$paid===null?0:max(0,$paid-$quote),'allocated'=>$a===null?0:array_sum($a['shares']??[])];
+}
+function farmLedger(string $root):array{
+ $path=$root.'/farm.json';if(is_link($path)||is_link($path.'.lock'))throw new RuntimeException('Unsafe farm storage');
+ return readj($path,farmEmpty());
+}
 function farmEvent(array $input,string $printer):array{
  $type=farmText($input,'type',30);
  if(!in_array($type,['hours','payment','maintenance'],true))throw new InvalidArgumentException('Неизвестный тип записи.');
@@ -74,7 +99,7 @@ function farmReadImport(string $raw):array{
  return $result;
 }
 function farmOrders(string $root):array{
- $out=[];foreach(glob($root.'/order-*.json')?:[] as $path){if(is_link($path))continue;$r=readj($path);if(is_array($r)&&sloyId($r['id']??null)&&($r['status']??'')==='done')$out[$r['id']]=$r;}
+ $out=[];foreach(glob($root.'/order-*.json')?:[] as $path){if(is_link($path))continue;$r=readj($path);if(is_array($r)&&sloyId($r['id']??null))$out[$r['id']]=$r;}
  return $out;
 }
 function farmChange(array $db,array $input,array $orders):array{
@@ -94,17 +119,17 @@ function farmChange(array $db,array $input,array $orders):array{
  }elseif($op==='farm_remove_event'){
   $eid=farmText($input,'event_id',32);if(!isset($db['events'][$eid])||$db['events'][$eid]['printer']!==$id)throw new InvalidArgumentException('Запись не найдена.');
   unset($db['events'][$eid]);
- }elseif($op==='farm_alloc'){
-  $oid=farmText($input,'order_id',32);if(!isset($orders[$oid]))throw new InvalidArgumentException('Завершённый заказ не найден.');
+ }elseif(in_array($op,['farm_alloc','farm_payment'],true)){
+  $oid=farmText($input,'order_id',32);if(!isset($orders[$oid]))throw new InvalidArgumentException('Заказ не найден.');
   if(!isset($db['allocations'][$oid])&&count($db['allocations'])>=10000)throw new InvalidArgumentException('Лимит распределений.');
-  $db['allocations'][$oid]=farmAllocation($db,$input,$orders[$oid]);
+  $db['allocations'][$oid]=$op==='farm_payment'?farmPayment($db,$input,$orders[$oid]):farmAllocation($db,$input,$orders[$oid]);
  }else throw new InvalidArgumentException('Неизвестное действие.');
  $db['revision']++;
  return $db;
 }
 function sloyFarm(string $root):void{
  $path=$root.'/farm.json';if(is_link($path)||is_link($path.'.lock'))throw new RuntimeException('Unsafe farm storage');
- $orders=farmOrders($root);$error='';$db=readj($path,farmEmpty());
+ $orders=farmOrders($root);$error='';$db=farmLedger($root);
  if($_SERVER['REQUEST_METHOD']==='POST'){
   checkcsrf($_POST['sloy_csrf']??null);
   try{
@@ -116,7 +141,7 @@ function sloyFarm(string $root):void{
    }
    locked($path,function()use($path,$root,$input){$current=readj($path,farmEmpty());$next=farmChange($current,$input,farmOrders($root));writej($path,$next);});
    $printer=farmText($_POST,'printer_id',32);$order=farmText($_POST,'order_id',32);
-   header('Location: '.farmUrl($printer,$order).'&saved=1',true,303);exit;
+   header('Location: '.(($input['sloy_op']??'')==='farm_payment'?sloyUrl($order):farmUrl($printer,$order)).'&saved=1',true,303);exit;
   }catch(InvalidArgumentException $ex){$error='<p class="error">'.e($ex->getMessage()).'</p>';$db=readj($path,farmEmpty());}
  }
  $printer=$_GET['printer']??'';$order=$_GET['allocation']??'';

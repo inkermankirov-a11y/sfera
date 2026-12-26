@@ -110,3 +110,22 @@ test('Farm display preferences restore, switch and tolerate blocked storage', as
   y.buttons[1].click();
   assert.equal(y.gallery.dataset.farmGallery,'tiles');
 });
+
+test('Payment preview handles partial payment, two printers and rejects over-allocation', async () => {
+  const {runInNewContext}=await import('node:vm');
+  const js=payload.assets['src/sloy.mjs'];
+  const start=js.indexOf('// Cash received and earmarked:');
+  const end=js.indexOf('// Upload each dropped',start);
+  assert.ok(start>0&&end>start);
+  const fields=[{value:'500'},{value:''}];
+  const form={elements:{revenue:{value:'500'}},querySelector:()=>({dataset:{farmQuote:'550000'}}),querySelectorAll:()=>fields,addEventListener(key,fn){this[key]=fn}};
+  const preview={dataset:{},closest:()=>form};
+  runInNewContext(js.slice(start,end),{document:{querySelector:()=>preview},money:n=>String(n)});
+  assert.equal(preview.dataset.invalid,'0');
+  assert.match(preview.textContent,/Осталось оплатить: 5000.*На окупаемость: 500.*Не распределено: 0/);
+  fields[1].value='1';form.input();
+  assert.equal(preview.dataset.invalid,'1');
+  form.elements.revenue.value='5500';form.input();
+  assert.equal(preview.dataset.invalid,'0');
+  assert.match(preview.textContent,/Осталось оплатить: 0.*На окупаемость: 501/);
+});

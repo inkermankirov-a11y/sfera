@@ -58,12 +58,30 @@ function farmAllocationHistory(array $db,string $id):string{
  $s.='<div class="farm-entry"><div><a href="'.e(sloyUrl($a['order'])).'">'.e($a['title']).'</a><small>'.e(substr($a['updated'],0,10)).'</small></div><strong>'.e(farmMoney($n)).'</strong></div>';}
  return $s.(!$count?'<p class="muted">Пока нет распределений.</p>':'').'</section>';
 }
+function farmPaymentStatus(array $db,array $order):string{
+ $t=farmPaymentInfo($db,$order);
+ if($t['paid']===null)return 'Оплата не указана';
+ if($t['over']>0)return 'Переплата: '.farmMoney($t['over']);
+ if($t['paid']===0&&$t['due']!==0)return 'Не оплачено';
+ if($t['due']===0)return 'Оплачено полностью';
+ return 'Оплачено: '.farmMoney($t['paid']);
+}
+function farmOrderPaymentSummary(array $db,array $order):string{
+ $t=farmPaymentInfo($db,$order);
+ return '<div class="order-payment-summary"><div><small>Получено</small><strong>'.e($t['paid']===null?'Не указано':farmMoney($t['paid'])).'</strong></div>'.
+ '<div><small>'.($t['over']>0?'Переплата':'Осталось оплатить').'</small><strong>'.e($t['over']>0?farmMoney($t['over']):($t['due']===null?'—':farmMoney($t['due']))).'</strong></div>'.
+ '<div><small>На окупаемость</small><strong>'.e(farmMoney($t['allocated'])).'</strong></div><a class="button secondary" href="'.e(farmUrl('',$order['id'])).'">Указать оплату</a></div>';
+}
 function farmAllocationForm(array $db,array $order):string{
- $a=$db['allocations'][$order['id']]??null;$x=['revenue'=>$a?farmNumber($a['revenue']):'','cost'=>$a?farmNumber($a['cost']):'','mode'=>'rub'];
- $s='<a href="'.e(farmUrl()).'">← Ферма</a><h1>Распределение прибыли</h1><section class="panel"><h2>'.e($order['title']).'</h2><p class="muted">Согласованная цена: '.e(($order['quote']??'')!==''?$order['quote'].' ₽':'не указана').'. Укажите фактически полученные деньги и реальные затраты (включая пластик, партнёра и прочее). Не используйте выручку целиком как окупаемость.</p>'.
- farmForm($db,'farm_alloc','',$order['id']).'<input type="hidden" name="order_id" value="'.e($order['id']).'"><div class="grid">'.farmNumberField($x,'revenue','Полученная оплата, ₽').farmNumberField($x,'cost','Фактические расходы, ₽').sloySelect($x,'mode','Распределять',['rub'=>'Суммами, ₽','percent'=>'Процентами от прибыли']).'</div><div class="farm-preview" data-farm-preview aria-live="polite"></div><h2>Принтеры</h2>';
- foreach($db['printers'] as $id=>$p){$value=$a?farmNumber($a['shares'][$id]??0):'';$s.='<label>'.e($p['name']).'<input type="number" min="0" step="0.01" inputmode="decimal" name="shares['.e($id).']" value="'.e($value).'" data-farm-share></label>';}
- return $s.'<p class="muted">Одна запись на заказ: повторное сохранение заменяет распределение, а не дублирует его.</p><button>Сохранить распределение</button></form></section>';
+ $a=$db['allocations'][$order['id']]??null;$x=['revenue'=>$a?farmNumber($a['revenue']):''];
+ $s='<a href="'.e(sloyUrl($order['id'])).'">← К заказу</a><h1>Оплата заказа</h1><section class="panel"><h2>'.e($order['title']).'</h2><p class="muted">Стоимость заказа: '.e(sloyOrderPrice($order)).'</p>'.
+ farmForm($db,'farm_payment','',$order['id']).'<input type="hidden" name="order_id" value="'.e($order['id']).'"><div data-farm-quote="'.e(farmQuote($order)??'').'">'.
+ sloyField($x,'revenue','Получено от заказчика всего, ₽','number','required min="0" step="0.01" inputmode="decimal" max="999999999.99"').'</div>';
+ if(!$a&&($order['advance']??'')!=='')$s.='<p class="fieldnote">Ранее указан аванс: '.e($order['advance']).' ₽. Подтвердите фактически полученную сумму.</p>';
+ $s.='<h2 class="farm-payment-title">На окупаемость принтеров</h2><div class="grid">';
+ foreach($db['printers'] as $id=>$p){$value=$a?farmNumber($a['shares'][$id]??0):'';$s.='<label>'.e($p['name']).', ₽<input type="number" min="0" step="0.01" max="999999999.99" inputmode="decimal" name="shares['.e($id).']" value="'.e($value).'" data-farm-share></label>';}
+ $s.='</div>'.(!$db['printers']?'<p class="muted">Принтеры можно добавить в ферме.</p>':'').'<div class="farm-preview" data-farm-preview aria-live="polite"></div><p class="fieldnote">Указывайте общую полученную сумму и общую сумму, направленную на каждый принтер, включая предоплату. Это возврат вложений, не расчёт чистой прибыли или платёж по кредиту.</p><button>Сохранить оплату</button></form></section>';
+ return $s;
 }
 function farmView(array $db,array $orders,string $id='',string $oid=''):string{
  if($oid!=='')return farmAllocationForm($db,$orders[$oid]);
@@ -75,8 +93,8 @@ function farmView(array $db,array $orders,string $id='',string $oid=''):string{
  foreach($db['printers'] as $pid=>$p)$s.=farmCard($db,$pid);
  $s.='</div>';
  if(!$db['printers']){$s.='<section class="panel"><h2>Первое заполнение</h2><p class="muted">Добавьте принтер вручную или вставьте подготовленный приватный JSON. Импорт доступен только для пустой фермы.</p>'.farmForm($db,'farm_import').'<label>Загрузить приватный JSON<input type="file" name="import_file" accept=".json,application/json"></label><label>Или вставить JSON с карточками<textarea name="import" maxlength="100000" rows="8" placeholder="[]"></textarea></label><button>Импортировать</button></form></section>';}
- $s.='<section class="panel"><h2>Распределение прибыли заказов</h2>';
- foreach($orders as $oid=>$order){$a=$db['allocations'][$oid]??null;$s.='<div class="farm-entry"><div><a href="'.e(sloyUrl($oid)).'">'.e($order['title']).'</a><small>'.($a?'Учтено: '.e(farmMoney(array_sum($a['shares']))):'Не распределено').'</small></div><a class="button secondary" href="'.e(farmUrl('',$oid)).'">'.($a?'Изменить':'Распределить').'</a></div>';}
- return $s.(!$orders?'<p class="muted">Здесь появятся завершённые заказы.</p>':'').'</section>';
+ $s.='<section class="panel"><h2>Оплата и окупаемость заказов</h2>';
+ $visible=0;foreach($orders as $oid=>$order){$a=$db['allocations'][$oid]??null;if(!$a&&($order['status']??'')!=='done')continue;$visible++;$s.='<div class="farm-entry"><div><a href="'.e(sloyUrl($oid)).'">'.e($order['title']).'</a><small>'.e(farmPaymentStatus($db,$order)).($a?' · На окупаемость: '.e(farmMoney(array_sum($a['shares']))):'').'</small></div><a class="button secondary" href="'.e(farmUrl('',$oid)).'">'.($a?'Изменить':'Указать оплату').'</a></div>';}
+ return $s.(!$visible?'<p class="muted">Здесь появятся заказы с учтённой оплатой. Указать предоплату можно в любом заказе.</p>':'').'</section>';
 }
 
