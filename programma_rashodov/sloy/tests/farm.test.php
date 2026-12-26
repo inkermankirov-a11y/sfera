@@ -161,5 +161,21 @@ try{
  farmExpect(workshopMass(500000)==='5 кг'&&workshopMass(12345)==='123,45 г'&&workshopMass(0)==='0 г','Compact mass formatting');
  [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'stock','warehouse'=>'home']);farmExpect($status===200&&substr_count($html,'class="stock-group"')===1&&substr_count($html,'class="stock-item"')===2&&str_contains($html,'2 кг'),'One collapsed group with two underlying entries');
  farmExpect(workshopRead($root)===$before,'Display grouping is read-only');
+ // Orders appear automatically; source files are private references, not duplicate blobs.
+ $fid=str_repeat('1',32);$first=readj($orderPath);$first['files']=[['id'=>$fid,'name'=>'fixture.stl','size'=>7,'kind'=>'Model','shared'=>true,'created'=>gmdate('c')]];writej($orderPath,$first);file_put_contents($root.'/file-'.$fid,'fixture');
+ $before=workshopRead($root);$catalog=workshopCatalog($before,farmOrders($root));
+ farmExpect(isset($catalog[$oid])&&count($catalog[$oid]['files'])===1&&!$catalog[$oid]['files'][0]['shared']&&workshopRead($root)===$before,'Automatic private model projection');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'models']);farmExpect($status===200&&str_contains($html,'Test order')&&str_contains($html,'Fixture model'),'Automatic and saved models listed');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'models','item'=>$oid]);farmExpect($status===200&&str_contains($html,'fixture.stl'),'Automatic source files visible');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'models','item'=>$oid,'model_file'=>$fid]);farmExpect($status===200&&$html==='fixture','Owner can download model reference');
+ [$status]=farmFixture($private,$owners,$a,$b,['view'=>'models','item'=>$oid,'model_file'=>$fid]);farmExpect($status===403,'Partner cannot download library file');
+ $prior=farmOrders($root);
+ [$status]=farmFixture($private,$owners,$a,$a,['view'=>'','new'=>'1'],['sloy_op'=>'save','revision'=>'0','customer'=>'Repeat fixture','title'=>'Repeat order','status'=>'new','model'=>'ready','qty'=>'1','quote'=>'600','order_compact'=>'1','model_source'=>$oid]);
+ $all=farmOrders($root);$repeat=array_values(array_diff_key($all,$prior))[0]??[];farmExpect($status===303&&($repeat['model_source']??'')===$oid&&count($repeat['files'])===1&&!$repeat['files'][0]['shared'],'Repeat order links to model and copies file references privately');
+ $catalog=workshopCatalog(workshopRead($root),$all);farmExpect(count($catalog)===2&&count($catalog[$oid]['source_orders'])===2&&count($catalog[$oid]['files'])===1,'Repeat does not duplicate model or file');
+ $revision=(string)workshopRead($root)['revision'];[$status]=farmFixture($private,$owners,$a,$a,['view'=>'models','item'=>$oid],['sloy_op'=>'model_save','revision'=>$revision,'item_id'=>$oid,'name'=>'Independent model','price'=>'650']);
+ farmExpect($status===303&&readj($orderPath)===$first&&workshopCatalog(workshopRead($root),farmOrders($root))[$oid]['name']==='Independent model','Model edits do not change source order');
+ $revision=(string)workshopRead($root)['revision'];[$status]=farmFixture($private,$owners,$a,$a,['view'=>'models','item'=>$oid],['sloy_op'=>'model_toggle','revision'=>$revision,'item_id'=>$oid,'file_id'=>$fid]);
+ $catalog=workshopCatalog(workshopRead($root),farmOrders($root));farmExpect($status===303&&count(workshopModelFiles($catalog[$oid]))===0&&readj($orderPath)===$first,'Archive model reference only');
 }finally{farmClean($private);}
 echo "Sloy farm tests passed.\n";
