@@ -38,3 +38,26 @@ function sloyAddComment(array &$x,bool $isOwn,string $text):void{
  if($scope!=='')$comment['partnerScope']=$scope;
  $x['comments'][]=$comment;
 }
+
+function sloyMaterialTypes():array{return ['Не определён'=>'Не определён','PLA'=>'PLA','PLA+'=>'PLA+','PETG'=>'PETG','ABS'=>'ABS','ASA'=>'ASA','TPU'=>'TPU','Другое'=>'Другое'];}
+function sloyMaterialRows(array $post):array{
+ $fields=['type','color','grams','kg','waste'];$columns=[];
+ foreach($fields as $key){$col=$post['material_'.$key]??[];if(!is_array($col)||!array_is_list($col)||count($col)>40)throw new InvalidArgumentException('Проверьте строки материалов (до 40).');$columns[$key]=$col;}
+ $count=count($columns['type']);foreach($columns as $col)if(count($col)!==$count)throw new InvalidArgumentException('Строки материалов не совпадают.');
+ $rows=[];for($i=0;$i<$count;$i++){$row=[];foreach($fields as $key){$value=$columns[$key][$i];if(!is_string($value)||strlen($value)>($key==='color'?500:100))throw new InvalidArgumentException('Проверьте поле материала.');$row[$key]=trim($value);}
+ if(!array_key_exists($row['type'],sloyMaterialTypes()))throw new InvalidArgumentException('Выберите тип материала.');
+ foreach(['grams','kg','waste'] as $key){$v=$row[$key];if($v!==''&&(!is_numeric($v)||!is_finite((float)$v)||(float)$v<0||(float)$v>1000000000))throw new InvalidArgumentException('Проверьте расход и цену материала.');}
+ if($row['type']==='Не определён'&&$row['color']===''&&$row['grams']===''&&$row['kg']===''&&$row['waste']==='')continue;
+ $rows[]=$row;}
+ return $rows;
+}
+function sloyApplyMaterials(array &$x,array $rows):void{
+ $x['materials']=$rows;$x['material']=implode(', ',array_unique(array_column($rows,'type')));$x['colors']=implode(', ',array_unique(array_filter(array_column($rows,'color'),fn($v)=>$v!=='')));
+ $x['colorsCount']=(string)count(array_unique(array_filter(array_column($rows,'color'),fn($v)=>$v!=='')));
+ // Legacy fields are summaries only for structured orders; no guessed blended price.
+ $x['grams']=$rows&&count(array_filter($rows,fn($r)=>$r['grams']===''))===0?(string)array_sum(array_column($rows,'grams')):'';
+ $x['kg']='';$x['waste']='';
+}
+function sloyOrderPrice(array $x):string{
+ return ($x['quote']??'')!==''?number_format((float)$x['quote'],2,',',' ').' ₽':'Цена не согласована';
+}

@@ -162,6 +162,20 @@ try {
     [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
     foreach(['LEGACY_SECRET','A_PRIVATE','OWNER_TO_A','B_PRIVATE','OWNER_ONLY'] as $message)
         expectSloy($status===200&&str_contains($html,$message),'Owner retains '.$message);
+    $old=readj($path);
+    $materialPost=['sloy_op'=>'save','revision'=>(string)$old['revision'],'customer'=>'Fixture customer','title'=>'Fixture order','status'=>'printing','model'=>'ready','partnerLogin'=>'partnera','qty'=>'1','quote'=>'5500','materials_mode'=>'rows',
+        'material_type'=>['PETG','PLA','PLA'],'material_color'=>['blue','red','green'],'material_grams'=>['30','10','5'],'material_kg'=>['1234','987','1000'],'material_waste'=>['5','2','0']];
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$materialPost);
+    expectSloy($status===303,'Structured materials save: '.$html);
+    $saved=readj($path);
+    expectSloy(count($saved['materials'])===3&&$saved['grams']==='45'&&$saved['quote']==='5500','Material rows and agreed price persisted');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'data-material-list')&&str_contains($html,'value="5500"')&&str_contains($html,'<summary>Материалы и согласования</summary>'),'Compact form renders saved data');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&str_contains($html,'PETG · blue · 30')&&str_contains($html,'PLA · red · 10')&&!str_contains($html,'1234')&&!str_contains($html,'5500'),'Partner sees material assignment not owner costs');
+    $materialPost['revision']=(string)$saved['revision'];$materialPost['material_grams'][1]='-1';
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$materialPost);
+    expectSloy($status===200&&readj($path)===$saved,'Negative material rejected without changing order');
     expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
 } finally { removeFixtureTree($private); }
 
