@@ -14,7 +14,7 @@ if(($argv[1]??'')==='--fixture'){
 function farmExpect(bool $condition,string $message):void{if(!$condition)throw new RuntimeException($message);}
 function farmReject(callable $fn,string $message):void{try{$fn();}catch(InvalidArgumentException $e){return;}throw new RuntimeException($message);}
 function farmFixture(string $private,array $users,string $owner,string $uid,array $get=[],?array $post=null):array{
- $q=['private'=>$private,'users'=>$users,'uid'=>$uid,'admin'=>$uid===$owner,'get'=>['view'=>'farm','owner'=>$owner]+$get,'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
+ $q=['private'=>$private,'users'=>$users,'uid'=>$uid,'admin'=>$uid===$owner,'get'=>array_merge(['view'=>'farm','owner'=>$owner],$get),'post'=>$post??[],'method'=>$post===null?'GET':'POST'];
  if($post!==null&&!isset($q['post']['sloy_csrf']))$q['post']['sloy_csrf']=str_repeat('c',64);
  $proc=proc_open([PHP_BINARY,__FILE__,'--fixture'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
  if(!is_resource($proc))throw new RuntimeException('Cannot start fixture');
@@ -28,7 +28,7 @@ $owners=['owner'=>['id'=>$a,'role'=>'admin'],'partner'=>['id'=>$b]];
 $private=sys_get_temp_dir().'/sloy-farm-fixture-'.bin2hex(random_bytes(8));mkdir($private,0700);
 try{
  $root=sloyRoot($private,$a,true);$path=$root.'/farm.json';$orderPath=$root.'/order-'.$oid.'.json';
- writej($orderPath,['id'=>$oid,'title'=>'Test order','status'=>'done','partnerUid'=>$b,'quote'=>'600']);
+ writej($orderPath,array_merge(sloyDefaults(),['id'=>$oid,'title'=>'Test order','customer'=>'Fixture customer','created'=>gmdate('c'),'status'=>'done','partnerUid'=>$b,'quote'=>'600']));
  [$status,$html]=farmFixture($private,$owners,$a,$a);
  farmExpect($status===200&&str_contains($html,'Моя ферма')&&!file_exists($path),'Empty farm is read-only');
  [$status]=farmFixture($private,$owners,$a,$b);
@@ -77,5 +77,43 @@ try{
  farmReject(fn()=>farmAllocation($db,['revenue'=>'1','cost'=>'0','mode'=>'percent','shares'=>[$p1=>'60',$p2=>'41']],['id'=>$oid,'status'=>'done','title'=>'Test']),'Over 100 percent');
  farmReject(fn()=>farmAllocation($db,['revenue'=>'1','cost'=>'0','mode'=>'rub','shares'=>[]],['id'=>$oid,'status'=>'new','title'=>'Test']),'Active order cannot allocate');
  farmExpect(farmDecimal('1.23')===123,'Integer money');
+ // Active order: actual cash, independent of status and the older profit ledger.
+ $active=str_repeat('f',32);$activePath=$root.'/order-'.$active.'.json';
+ $activeOrder=array_merge(sloyDefaults(),['id'=>$active,'title'=>'Active fixture','customer'=>'Fixture customer','created'=>gmdate('c'),'status'=>'printing','quote'=>'5500','partnerUid'=>$b,'revision'=>1]);
+ writej($activePath,$activeOrder);
+ $db=readj($path);$rev=(string)$db['revision'];$before=farmTotals($db,$p2)['recovered'];
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['allocation'=>$active]);
+ farmExpect($status===200&&str_contains($html,'Получено от заказчика всего')&&str_contains($html,'name="sloy_op" value="farm_payment"'),'Active order payment form');
+ $pay=['sloy_op'=>'farm_payment','revision'=>$rev,'order_id'=>$active,'revenue'=>'500','shares'=>[$p2=>'500']];
+ [$status]=farmFixture($private,$owners,$a,$b,['allocation'=>$active],$pay);
+ farmExpect($status===403&&readj($path)['revision']===$db['revision'],'Partner cannot record cash');
+ [$status]=farmFixture($private,$owners,$a,$a,['allocation'=>$active],$pay);
+ $db=readj($path);$info=farmPaymentInfo($db,$activeOrder);
+ farmExpect($status===303&&$info===['paid'=>50000,'due'=>500000,'over'=>0,'allocated'=>50000],'Partial payment and remaining balance');
+ farmExpect(farmTotals($db,$p2)['recovered']===$before+50000&&readj($activePath)===$activeOrder,'Immediate recovery, order untouched');
+ $pay['revision']=(string)$db['revision'];
+ [$status]=farmFixture($private,$owners,$a,$a,['allocation'=>$active],array_replace($pay,['shares'=>[$p2=>'501']]));
+ farmExpect($status===200&&readj($path)===$db,'Cannot allocate more than received');
+ [$status]=farmFixture($private,$owners,$a,$a,['allocation'=>$active],$pay);
+ $db=readj($path);
+ farmExpect($status===303&&farmTotals($db,$p2)['recovered']===$before+50000,'Repeated save does not duplicate recovery');
+ $pay['revision']=(string)$db['revision'];$pay['revenue']='5500';$pay['shares']=[$p1=>'200',$p2=>'500'];
+ [$status]=farmFixture($private,$owners,$a,$a,['allocation'=>$active],$pay);
+ $db=readj($path);$info=farmPaymentInfo($db,$activeOrder);
+ farmExpect($status===303&&$info['due']===0&&$info['paid']===550000&&$info['allocated']===70000,'Additional payment and two printers');
+ farmExpect(farmPaymentStatus($db,$activeOrder)==='Оплачено полностью','Full payment status');
+ farmExpect(farmPaymentInfo($db,['id'=>'missing','quote'=>'500'])['paid']===null,'Unknown not marked unpaid');
+ farmExpect(farmPaymentInfo($db,$activeOrder)['paid']===550000&&$db['allocations'][$oid]['cost']===20000,'Existing allocation retained');
+ // Read the same ledger as the order list and form, without mutating production data.
+ $body=farmOrderPaymentSummary($db,$activeOrder);
+ farmExpect(str_contains($body,'5 500,00 ₽')&&str_contains($body,'700,00 ₽'),'Order summary uses ledger');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'','order'=>$active]);
+ farmExpect($status===200&&str_contains($html,'Указать оплату')&&str_contains($html,'700,00 ₽'),'Owner order exposes actual payment');
+ [$status,$html]=farmFixture($private,$owners,$a,$a,['view'=>'']);
+ farmExpect($status===200&&str_contains($html,'order-list-meta')&&str_contains($html,'Оплачено полностью'),'Order list aligned and payment displayed');
+ [$status,$html]=farmFixture($private,$owners,$a,$b,['view'=>'','order'=>$active]);
+ farmExpect($status===200&&!str_contains($html,'Указать оплату')&&!str_contains($html,'700,00 ₽'),'Partner does not see private payment data');
+
+
 }finally{farmClean($private);}
 echo "Sloy farm tests passed.\n";
