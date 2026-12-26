@@ -33,7 +33,7 @@ test('Sloy PHP sources exactly reproduce the hosted server block', () => {
   const start = prefix.indexOf('/* Sloy CRM:');
   const end = prefix.indexOf('function bundle()');
   assert.ok(start >= 0 && end > start);
-  const names = ['support.php', 'views.php', 'crm.php'];
+  const names = ['support.php', 'views.php', 'farm.php', 'farm-views.php', 'crm.php'];
   const sources = names.map(name => readFileSync(new URL('../server/' + name, import.meta.url), 'utf8'));
   for (const source of sources) assert.ok(source.startsWith('<?php\n'));
   assert.equal(sources.map(source => source.slice(6)).join(''), prefix.slice(start, end));
@@ -52,11 +52,24 @@ test('Sloy routing, authorization and navigation keep the existing contracts', (
   assert.match(prefix, /\$admin\?'<a class="sloy-nav" href="\/finance\/\?sloy=1"/);
   assert.ok(payload.html.includes('__SLOY_NAV__'));
   assert.ok(views.includes('href="/finance/"'));
-  for (const view of ['clients', 'calc', 'partners']) assert.ok(crm.includes('&view=' + view));
+  for (const view of ['clients', 'calc', 'partners', 'farm']) assert.ok(views.includes('&view=' + view));
   assert.ok(crm.includes('sloyUrl($id,$isOwn?\'\':$owner)'));
   assert.ok(crm.includes("checkcsrf($_POST['sloy_csrf']??null)"));
   assert.ok(crm.includes("($x['partnerUid']??'')!==$uid"));
   assert.ok(support.includes("'/user-'.$owner.'/sloy'"));
   assert.ok(views.includes('/finance/index.php?asset=src/sloy.css'));
   assert.ok(views.includes('/finance/index.php?asset=src/sloy.mjs'));
+});
+
+test('Farm is an owner-only route and uses independent storage', () => {
+  const crm = readFileSync(new URL('../server/crm.php', import.meta.url), 'utf8');
+  const farm = readFileSync(new URL('../server/farm.php', import.meta.url), 'utf8');
+  const views = readFileSync(new URL('../server/farm-views.php', import.meta.url), 'utf8');
+  assert.match(crm, /view'\]\?\?''\)==='farm'\)\{if\(!\$isOwn\)fail\(403/);
+  assert.match(farm, /\$root\.'\/farm\.json'/);
+  assert.match(farm, /checkcsrf\(\$_POST\['sloy_csrf'\]\?\?null\)/);
+  assert.match(farm, /locked\(\$path/);
+  assert.match(views, /data-farm-preview/);
+  assert.match(payload.assets['src/sloy.mjs'], /data-farm-preview/);
+  assert.match(payload.assets['src/sloy.css'], /\.farm-card/);
 });

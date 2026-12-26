@@ -26,3 +26,21 @@ if(personal&&joint){
  for(const b of document.querySelectorAll('[data-calc-mode]'))b.addEventListener('click',()=>{const mode=b.dataset.calcMode;if(mode==='joint'&&!seeded){const x=values(personal);joint.elements.qty.value=x.qty||'1';joint.elements.myQty.value=x.qty||'1';joint.elements.price.value=x.price;const c=colorList.firstElementChild;c.querySelector('[data-color="grams"]').value=x.grams;c.querySelector('[data-color="kg"]').value=x.kg;seeded=true;paintJoint()}for(const el of document.querySelectorAll('[data-calc-panel]'))el.hidden=el.dataset.calcPanel!==mode;for(const c of document.querySelectorAll('[data-calc-mode]'))c.setAttribute('aria-pressed',String(c===b))});
  for(const f of [personal,joint])f.addEventListener('submit',e=>e.preventDefault());
 }
+
+// Farm preview is informational; the server validates every independent field.
+const farmPreview=document.querySelector('[data-farm-preview]');
+if(farmPreview){
+ const farmForm=farmPreview.closest('form'),moneyFarm=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+ const cents=v=>{if(v==='')return 0;if(!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(v))return null;const [a,b='']=v.replace(',','.').split('.');return Number(a)*100+Number(b.padEnd(2,'0'))};
+ const updateFarm=()=>{
+  const revenue=cents(farmForm.elements.revenue.value),cost=cents(farmForm.elements.cost.value),mode=farmForm.elements.mode.value;
+  const values=[...farmForm.querySelectorAll('[data-farm-share]')].map(el=>cents(el.value));
+  if(revenue===null||cost===null||values.includes(null)){farmPreview.textContent='Проверьте введённые числа.';farmPreview.dataset.invalid='1';return}
+  const profit=revenue-cost,available=Math.max(0,profit),sum=values.reduce((a,b)=>a+b,0);
+  const distributed=mode==='percent'?values.reduce((a,b)=>a+Math.floor(available*b/10000),0):sum;
+  const invalid=distributed>available||(mode==='percent'&&sum>10000);
+  farmPreview.dataset.invalid=invalid?'1':'0';
+  farmPreview.textContent=invalid?'Распределение превышает доступную прибыль или 100%.':'Прибыль: '+moneyFarm(profit)+' · На окупаемость: '+moneyFarm(distributed)+' · Свободно: '+moneyFarm(profit-distributed);
+ };
+ farmForm.elements.mode.addEventListener('change',()=>{for(const el of farmForm.querySelectorAll('[data-farm-share]'))el.value='';updateFarm()});farmForm.addEventListener('input',updateFarm);farmForm.addEventListener('change',updateFarm);updateFarm();
+}
