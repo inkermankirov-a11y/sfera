@@ -183,6 +183,8 @@ try {
     expectSloy($withShare['shareMode']==='split'&&$withShare['ownerShare']==='50'&&$withShare['quote']==='5500'&&$withShare['partnerFee']==='321','Revenue split independent of quote and partner assignment fee');
     [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
     expectSloy($status===200&&str_contains($html,'data-order-share')&&str_contains($html,'name="ownerShare" value="50"'),'Share slider for owner');
+    expectSloy(substr_count($html,'type="range"')===1&&!str_contains($html,'data-order-half')&&!str_contains($html,'data-order-share-bar')&&str_contains($html,'type="hidden" name="shareMode"'),'Only one share slider; no duplicate controls');
+    expectSloy(str_contains(sloyOrderShareView([]),'name="ownerShare" value="100"'),'Unconfigured order defaults to owner 100 percent');
     [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
     expectSloy($status===200&&!str_contains($html,'data-order-share')&&!str_contains($html,'5500'),'Private revenue split not shown to partner');
     $sharePost['revision']=(string)$withShare['revision'];$sharePost['ownerShare']='101';
