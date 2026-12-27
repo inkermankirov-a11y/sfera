@@ -1,4 +1,4 @@
-import {estimate,orderMaterialEstimate,orderShareEstimate,settlement,personalEstimate,jointEstimate} from '../calculators/sloy-core.mjs';
+import {estimate,orderMaterialEstimate,orderShareEstimate,settlement,personalEstimate,jointEstimate,delegationEstimate} from '../calculators/sloy-core.mjs';
 const form=document.querySelector('[data-estimate]'),money=n=>n===null||!Number.isFinite(n)?'—':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(n);
 if(form){
  const list=form.querySelector('[data-material-list]'),template=form.querySelector('[data-material-template]'),mode=form.elements.materials_mode;
@@ -8,9 +8,23 @@ if(form){
   if(r){const t=orderMaterialEstimate(r,Number(x.qty),v.plates),out=form.querySelector('[data-material-total]');out.textContent=t.grams===null?'Укажите расход каждого материала':('Вес изделия: '+t.grams.toLocaleString('ru-RU')+' г'+(t.totalGrams===null?'':' · На весь тираж с отходами: '+t.totalGrams.toLocaleString('ru-RU')+' г'));}
   const share=form.querySelector('[data-order-share]');
   if(share){const invalidMaterial=v.missing.includes('масса изделия')||v.missing.includes('цена пластика')||v.missing.includes('расход материалов')||v.missing.includes('цены материалов');const q=orderShareEstimate(x,invalidMaterial?null:v.material);for(const el of share.querySelectorAll('[data-order-share-value]'))el.textContent=money(q[el.dataset.orderShareValue]);share.querySelector('[data-order-own-rate]').textContent=q.rate===null?'—':q.rate+' %';share.querySelector('[data-order-partner-rate]').textContent=q.rate===null?'—':(100-q.rate)+' %';form.elements.ownerShare.style.setProperty('--own',(q.rate??100)+'%');}
+  updateDelegation(x);
   const unit=form.querySelector('[data-order-unit]');if(unit)unit.textContent=x.quote!==''&&Number(x.qty)>0?money(Number(x.quote)/Number(x.qty)):'—';const d=form.querySelector('[data-design]');if(d)d.hidden=x.model==='ready';const p=form.querySelector('[data-quote-apply]');if(p)p.disabled=v.suggested===null;
   const add=form.querySelector('[data-add-material]');if(add)add.disabled=list.children.length>=40;
  };
+ const delegation=form.querySelector('[data-delegation]'), delegateList=delegation?.querySelector('[data-delegate-list]'), delegateTemplate=delegation?.querySelector('[data-delegate-template]');
+ function updateDelegation(x){
+  if(!delegation)return;
+  const nodes=[...delegateList.querySelectorAll('[data-delegate-row]')];
+  const rows=nodes.map(row=>Object.fromEntries(['partner','task','deadline','status','mode','fee','paid'].map(k=>[k,row.querySelector('[name="delegate_'+k+'[]"]').value])));
+  const r=delegationEstimate(x,rows,delegation.querySelector('[data-delegate-received]').dataset.delegateReceived);
+  nodes.forEach((row,i)=>{row.querySelector('[data-delegate-due]').textContent=money(r.items[i]);row.querySelector('[name="delegate_fee[]"]').max=rows[i].mode==='percent'?'100':'999999999';});
+  for(const el of delegation.querySelectorAll('[data-delegate-result]')){const k=el.dataset.delegateResult;el.textContent=k==='margin'?(r.margin===null?'—':r.margin.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %'):money(r[k]);}
+  const min=x.delegation_margin===''?null:Number(x.delegation_margin);const warning=delegation.querySelector('[data-delegate-warning]');
+  warning.textContent=r.left!==null&&r.left<0?'Расходы превышают вашу долю.':r.margin!==null&&min!==null&&r.margin<min?'Маржа ниже выбранного минимума.':'';
+ }
+ delegation?.querySelector('[data-add-delegate]')?.addEventListener('click',()=>{if(delegateList.children.length<25){delegateList.append(delegateTemplate.content.cloneNode(true));delegateList.lastElementChild.querySelector('select').focus();update();}});
+ delegateList?.addEventListener('click',event=>{const btn=event.target.closest('[data-remove-delegate]');if(!btn)return;const row=btn.closest('[data-delegate-row]');const paid=Number(row.querySelector('[name="delegate_paid[]"]').value)||0;if(paid>0&&!window.confirm('Удалить назначение и сведения о выплаченной сумме?'))return;row.remove();update();});
  form.querySelector('[data-add-material]')?.addEventListener('click',()=>{if(list.children.length<40){list.append(template.content.cloneNode(true));list.lastElementChild.querySelector('select').focus();update()}});
  list?.addEventListener('click',event=>{const btn=event.target.closest('[data-remove-material]');if(btn){btn.closest('[data-material-row]').remove();if(!list.children.length)list.append(template.content.cloneNode(true));update()}});
  form.querySelector('[data-convert-materials]')?.addEventListener('click',()=>{const row=list.firstElementChild;for(const key of ['type','color','grams','kg','waste']){const field=key==='type'?'material':key==='color'?'colors':key;row.querySelector('[name="material_'+key+'[]"]').value=form.elements[field].value;}mode.value='rows';form.querySelector('[data-legacy-materials]').hidden=true;form.querySelector('[data-structured-materials]').hidden=false;configure();update()});

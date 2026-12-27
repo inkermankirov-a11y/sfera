@@ -66,3 +66,21 @@ export function jointEstimate(x,colors){
  const r=settlement({revenue,myCost,partnerCost,myQty,qty:q,mode:x.mode,rate,receiver:x.receiver,transferred:(x.receiver==='partner'?1:-1)*transferred});
  return {...r,revenue,myQty,partnerQty,myPlastic,partnerPlastic,myPrinting,partnerPrinting,myCost,partnerCost,myOther,partnerOther,myDesign,partnerDesign,myHours,partnerHours,grams,allGrams,myPlates,partnerPlates,unitPrice:price,gramPrice:grams>0?price/grams:null,totalCost:myCost+partnerCost,totalProfit:revenue-myCost-partnerCost};
 }
+
+// Delegates are paid out of the owner's share, not the customer's full price.
+export function delegationEstimate(x, rows=[], received=null){
+ const numeric=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+ const cents=v=>numeric(v)===null?null:Math.round((Number(v)+Number.EPSILON)*100);
+ const quote=cents(x.quote), rate=x.shareMode==='split'?Math.min(100,Math.max(0,Number(x.ownerShare)||0)):100;
+ const own=quote===null?null:Math.round(quote*rate/100);
+ let planned=0,paid=0,due=0,known=true;
+ const items=rows.map(r=>{
+  const p=cents(r.paid)??0;paid+=p;
+  const amount=cents(r.fee);const fee=r.status==='cancelled'?0:amount===null?null:r.mode==='percent'?(amount>10000||own===null?null:Math.round(own*amount/10000)):amount;
+  if(fee===null){known=false;return null;}
+  planned+=Math.max(fee,p);due+=Math.max(0,fee-p);return Math.max(0,fee-p)/100;
+ });
+ const cost=cents(x.delegation_cost)??0,left=own===null||!known?null:own-planned-cost;
+ const margin=left!==null&&own>0?100*left/own:null, cash=cents(received);
+ return {planned:known?planned/100:null,paid:paid/100,due:known?due/100:null,left:left===null?null:left/100,margin,cash:cash===null?null:(Math.round(cash*rate/100)-paid)/100,items};
+}

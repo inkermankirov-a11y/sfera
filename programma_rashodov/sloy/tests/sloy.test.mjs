@@ -32,3 +32,16 @@ test('доли выручки заказа не зависят от личных
  assert.equal(orderShareEstimate({...x,ownerShare:'101'},400).mine,null);
  assert.equal(orderShareEstimate({...x,ownerShare:'0'},400).afterMaterial,-400);
 });
+
+import {delegationEstimate} from '../calculators/sloy-core.mjs';
+test('делегирование оплачивается из своей доли, а не из полной цены',()=>{
+ const x={quote:'40000',shareMode:'split',ownerShare:'50',delegation_cost:'2000'};
+ const rows=[{mode:'fixed',fee:'6000',paid:'1000',status:'assigned'},{mode:'percent',fee:'10',paid:'500',status:'ready'}];
+ assert.deepEqual(delegationEstimate(x,rows,'20000'),{planned:8000,paid:1500,due:6500,left:10000,margin:50,cash:8500,items:[5000,1500]});
+ assert.equal(delegationEstimate({...x,delegation_cost:''},rows).left,12000);
+ assert.equal(delegationEstimate({...x,quote:''},rows).left,null);
+ assert.equal(delegationEstimate(x,[{...rows[0],status:'cancelled'},rows[1]]).planned,3000);
+ assert.equal(delegationEstimate(x,[{mode:'fixed',fee:'1000',paid:'1500'}]).planned,1500);
+ assert.equal(delegationEstimate(x,[{mode:'percent',fee:'101'}]).left,null);
+ assert.equal(delegationEstimate(x,[{mode:'fixed',fee:'25000'}]).left,-7000);
+});

@@ -123,9 +123,9 @@ function workshopOrderTotals(array $db,string $id):array{
  return $r;
 }
 function workshopStatistics(array $db,array $farm,array $orders,string $month):array{
- $r=['jobs'=>0,'failed'=>0,'hours'=>0,'grams'=>0,'cost'=>0,'failedCost'=>0,'plastic'=>0,'energy'=>0,'other'=>0,'unknown'=>0,'orders'=>0,'quoted'=>0,'received'=>0,'own'=>0,'unrecorded'=>0,'cohortCost'=>0,'cohortUnknown'=>0,'byPrinter'=>[]];
+ $r=['jobs'=>0,'failed'=>0,'hours'=>0,'grams'=>0,'cost'=>0,'failedCost'=>0,'plastic'=>0,'energy'=>0,'other'=>0,'unknown'=>0,'orders'=>0,'quoted'=>0,'received'=>0,'own'=>0,'unrecorded'=>0,'cohortCost'=>0,'cohortUnknown'=>0,'delegatePaid'=>0,'byPrinter'=>[]];
  foreach($db['jobs'] as $j){if($j['void']||($month!==''&&substr($j['date'],0,7)!==$month))continue;$c=workshopJobCost($j);$r['jobs']++;$r['hours']+=$j['hours'];$r['grams']+=$c['grams'];$r['cost']+=$c['cost'];foreach(['plastic','energy','other'] as $k)$r[$k]+=$c[$k];if(!$c['known'])$r['unknown']++;if($j['result']==='failed'){$r['failed']++;$r['failedCost']+=$c['cost'];}$r['byPrinter'][$j['printer']]=($r['byPrinter'][$j['printer']]??0)+$j['hours'];}
- foreach($orders as $id=>$o){if($month!==''&&substr($o['created']??'',0,7)!==$month)continue;$r['orders']++;$r['quoted']+=farmQuote($o)??0;$a=$farm['allocations'][$id]??null;if(!$a)$r['unrecorded']++;else{$r['received']+=$a['revenue'];$share=($o['shareMode']??'')==='split'?(int)($o['ownerShare']??50):100;$r['own']+=(int)round($a['revenue']*max(0,min(100,$share))/100);}$t=workshopOrderTotals($db,$id);$r['cohortCost']+=$t['cost'];if(!$t['count']||!$t['known'])$r['cohortUnknown']++;}
+ foreach($orders as $id=>$o){if($month!==''&&substr($o['created']??'',0,7)!==$month)continue;$r['orders']++;$r['quoted']+=farmQuote($o)??0;$a=$farm['allocations'][$id]??null;if(!$a)$r['unrecorded']++;else{$r['received']+=$a['revenue'];$share=($o['shareMode']??'')==='split'?(int)($o['ownerShare']??50):100;$r['own']+=(int)round($a['revenue']*max(0,min(100,$share))/100);}$r['delegatePaid']+=sloyDelegationTotals($o)['paid'];$t=workshopOrderTotals($db,$id);$r['cohortCost']+=$t['cost'];if(!$t['count']||!$t['known'])$r['cohortUnknown']++;}
  return $r;
 }
 function workshopModelFiles(array $model):array{

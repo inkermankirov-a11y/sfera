@@ -254,6 +254,42 @@ try {
     expectSloy($status===403,'Client profile private');
     [$status]=crmRequest($private,$users,$owner,$partnerA,'',$clientPost,'clients',['client'=>$cid]);
     expectSloy($status===403&&sloyClientProfile($root,$cid)===$profile,'Partner cannot edit profile');
+    $partnerPost=['sloy_op'=>'partner_save','revision'=>'0','partner_id'=>'','name'=>'Private source','role'=>'source','contact'=>'PRIVATE_CONTACT','note'=>''];
+    [$status]=crmRequest($private,$users,$owner,$owner,'',$partnerPost,'partners',['partner'=>'new']);
+    expectSloy($status===303,'Create private source partner');
+    $dir=sloyPartnersRead($root);$source=array_key_first($dir['partners']);
+    $partnerPost['revision']='1';$partnerPost['name']='Private executor';$partnerPost['role']='print';
+    [$status]=crmRequest($private,$users,$owner,$owner,'',$partnerPost,'partners',['partner'=>'new']);
+    expectSloy($status===303,'Create executor');
+    $dir=sloyPartnersRead($root);$executor=array_key_last($dir['partners']);
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,'',null,'partners');
+    expectSloy($status===403&&!str_contains($html,'PRIVATE_CONTACT'),'Directory is owner-only');
+    [$status]=crmRequest($private,$users,$owner,$partnerA,'',$partnerPost,'partners');
+    expectSloy($status===403&&sloyPartnersRead($root)===$dir,'Partner cannot mutate directory');
+    $delegated=$compact;$delegated['revision']=(string)readj($path)['revision'];$delegated['quote']='40000';
+    $delegated['shareMode']='split';$delegated['ownerShare']='50';
+    $delegated+=['delegation_mode'=>'rows','source_partner'=>$source,'delegation_cost'=>'2000','delegation_margin'=>'60',
+        'delegate_partner'=>[$executor,$executor],'delegate_task'=>['PRIVATE_TASK','Second part'],'delegate_deadline'=>['2026-12-30',''],
+        'delegate_status'=>['assigned','ready'],'delegate_mode'=>['fixed','percent'],'delegate_fee'=>['6000','10'],'delegate_paid'=>['1000','500']];
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order,$delegated);
+    expectSloy($status===303,'Save delegation: '.$html);
+    $savedDelegation=readj($path);$totals=sloyDelegationTotals($savedDelegation,2000000);
+    expectSloy($totals['own']===2000000&&$totals['planned']===800000&&$totals['paid']===150000&&$totals['due']===650000&&$totals['left']===1000000&&$totals['cash']===850000&&$totals['margin']==50,'Delegated estimate with fixed and percent');
+    expectSloy($savedDelegation['partnerUid']===$withParts['partnerUid']&&$savedDelegation['comments']===$withParts['comments'],'Delegation keeps old assignment and messages');
+    [$status,$html]=crmRequest($private,$users,$owner,$owner,$order);
+    expectSloy($status===200&&str_contains($html,'PRIVATE_TASK')&&str_contains($html,'Private executor'),'Owner sees delegated task');
+    [$status,$html]=crmRequest($private,$users,$owner,$partnerA,$order);
+    expectSloy($status===200&&!str_contains($html,'PRIVATE_TASK')&&!str_contains($html,'Private executor')&&!str_contains($html,'40000'),'Legacy partner sees no delegate data');
+    $bad=$delegated;$bad['revision']=(string)$savedDelegation['revision'];$bad['delegate_fee'][1]='101';
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,$bad);
+    expectSloy($status===200&&readj($path)===$savedDelegation,'Invalid percentage cannot change saved order');
+    $bad=$delegated;$bad['revision']=(string)$savedDelegation['revision'];$bad['delegate_partner'][0]=str_repeat('f',32);
+    [$status]=crmRequest($private,$users,$owner,$owner,$order,$bad);
+    expectSloy($status===200&&readj($path)===$savedDelegation,'Unknown partner rejected');
+    $cancelled=$savedDelegation;$cancelled['delegations'][0]['status']='cancelled';
+    expectSloy(sloyDelegationTotals($cancelled)['planned']===300000,'Cancellation preserves paid amount');
+    expectSloy(sloyDelegationTotals(['quote'=>'0'])['left']===0,'Zero quote');
+    expectSloy(sloyDelegationTotals(['quote'=>''])['left']===null,'Unknown quote is not zero');
     expectSloy(!file_exists($private.'/user-'.$owner.'/state.json'),'Finance data untouched during CRM requests');
 } finally { removeFixtureTree($private); }
 

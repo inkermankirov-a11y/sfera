@@ -138,3 +138,41 @@ function sloyClientInput(array $post):array{
  foreach(['vk','telegram','other'] as $key)$p[$key]=sloyClientLink($p[$key],$key);
  return $p;
 }
+
+// Private partner directory: contacts are records, not accounts or access grants.
+function sloyPartnerRoles():array{return ['source'=>'Приводит заказы','print'=>'Печать','model'=>'Моделирование','any'=>'Универсальный'];}
+function sloyPartnersPath(string $root):string{
+ $p=$root.'/partners.json';if(is_link($p)||is_link($p.'.lock'))throw new RuntimeException('Unsafe partner storage');return $p;
+}
+function sloyPartnersRead(string $root):array{return readj(sloyPartnersPath($root),['revision'=>0,'partners'=>[]]);}
+function sloyPartnerSave(array $db,array $post):array{
+ if((string)$db['revision']!==farmText($post,'revision',20))throw new InvalidArgumentException('Справочник изменён. Обновите страницу.');
+ $id=farmText($post,'partner_id',32);if($id===''){if(count($db['partners'])>=500)throw new InvalidArgumentException('Лимит 500 партнёров.');$id=bin2hex(random_bytes(16));}elseif(!sloyId($id)||!isset($db['partners'][$id]))throw new InvalidArgumentException('Партнёр не найден.');
+ $name=farmText($post,'name',200);$role=farmText($post,'role',20);if($name===''||!isset(sloyPartnerRoles()[$role]))throw new InvalidArgumentException('Укажите имя и роль партнёра.');
+ $db['partners'][$id]=['id'=>$id,'name'=>$name,'role'=>$role,'contact'=>farmText($post,'contact',500),'note'=>farmText($post,'note',2000)];$db['revision']++;return $db;
+}
+function sloyDelegationStatuses():array{return ['planned'=>'Планируется','assigned'=>'Передано','printing'=>'В работе','ready'=>'Готово','cancelled'=>'Отменено'];}
+function sloyDelegationApply(array &$order,array $post,array $partners):void{
+ if(!array_key_exists('delegation_mode',$post))return;
+ if($post['delegation_mode']!=='rows')throw new InvalidArgumentException('Проверьте делегирование.');
+ $source=farmText($post,'source_partner',32);if($source!==''&&(!sloyId($source)||!isset($partners[$source])))throw new InvalidArgumentException('Партнёр-источник не найден.');
+ $cost=farmDecimal($post['delegation_cost']??'',2,true)??0;$margin=farmDecimal($post['delegation_margin']??'',2,true);if($margin!==null&&$margin>10000)throw new InvalidArgumentException('Минимальная маржа: от 0 до 100%.');
+ $limits=['partner'=>32,'task'=>1000,'deadline'=>10,'status'=>20,'mode'=>20,'fee'=>32,'paid'=>32];$cols=[];
+ foreach($limits as $k=>$max){$col=$post['delegate_'.$k]??[];if(!is_array($col)||!sloyIsList($col)||count($col)>25)throw new InvalidArgumentException('До 25 назначений на заказ.');$cols[$k]=$col;}
+ $count=count($cols['partner']);foreach($cols as $col)if(count($col)!==$count)throw new InvalidArgumentException('Поля назначений не совпадают.');
+ $rows=[];for($i=0;$i<$count;$i++){
+  $r=[];foreach($limits as $k=>$max){$v=$cols[$k][$i];if(!is_string($v)||strlen($v)>$max)throw new InvalidArgumentException('Проверьте назначение.');$r[$k]=trim($v);}
+  if(!sloyId($r['partner'])||!isset($partners[$r['partner']])||$r['task']===''||!isset(sloyDelegationStatuses()[$r['status']])||!in_array($r['mode'],['fixed','percent'],true))throw new InvalidArgumentException('Выберите исполнителя, укажите задачу и способ оплаты.');
+  $r['deadline']=farmDate($r,'deadline');$r['fee']=farmDecimal($r['fee']);$r['paid']=farmDecimal($r['paid'],2,true)??0;if($r['mode']==='percent'&&$r['fee']>10000)throw new InvalidArgumentException('Доля исполнителя: от 0 до 100%.');$rows[]=$r;
+ }
+ $order['source_partner']=$source;$order['delegations']=$rows;$order['delegation_cost']=$cost;$order['delegation_margin']=$margin;
+}
+// All values in kopecks, percentage in hundredths of a percent. Cancelled
+// work retains actual payments; overpayments are never silently ignored.
+function sloyDelegationTotals(array $order,?int $received=null):array{
+ $quote=farmQuote($order);$rate=($order['shareMode']??'')==='split'?max(0,min(100,(int)($order['ownerShare']??50))):100;
+ $own=$quote===null?null:(int)round($quote*$rate/100);$planned=0;$paid=0;$due=0;$known=true;
+ foreach($order['delegations']??[] as $r){$p=(int)$r['paid'];$paid+=$p;$fee=$r['status']==='cancelled'?0:($r['mode']==='fixed'?(int)$r['fee']:($own===null?null:(int)round($own*(int)$r['fee']/10000)));if($fee===null){$known=false;continue;}$planned+=max($fee,$p);$due+=max(0,$fee-$p);}
+ $cost=(int)($order['delegation_cost']??0);$left=$own===null||!$known?null:$own-$planned-$cost;$margin=$left!==null&&$own>0?100*$left/$own:null;
+ return ['own'=>$own,'planned'=>$known?$planned:null,'paid'=>$paid,'due'=>$known?$due:null,'left'=>$left,'margin'=>$margin,'cash'=>$received===null?null:(int)round($received*$rate/100)-$paid,'cost'=>$cost];
+}
